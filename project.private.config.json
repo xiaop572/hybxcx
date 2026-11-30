@@ -4,11 +4,74 @@
     "miniprogram": {
       "list": [
         {
-          "name": "subD/zhinengti/zhinengti",
-          "pathName": "subD/zhinengti/zhinengti",
+          "name": "pages/mshd/mshd",
+          "pathName": "pages/mshd/mshd",
           "query": "",
           "scene": null,
           "launchMode": "default"
+        },
+        {
+          "name": "pages/zppt/zppt",
+          "pathName": "pages/zppt/zppt",
+          "query": "",
+          "launchMode": "default",
+          "scene": null
+        },
+        {
+          "name": "huodongpage/jkmmsyh/jkmmsyh",
+          "pathName": "huodongpage/jkmmsyh/jkmmsyh",
+          "query": "",
+          "launchMode": "default",
+          "scene": null
+        },
+        {
+          "name": "huodongpage/jkmzxlb/jkmzxlb",
+          "pathName": "huodongpage/jkmzxlb/jkmzxlb",
+          "query": "",
+          "launchMode": "default",
+          "scene": null
+        },
+        {
+          "name": "huodongpage/ckqx/ckqx",
+          "pathName": "huodongpage/ckqx/ckqx",
+          "query": "",
+          "launchMode": "default",
+          "scene": null
+        },
+        {
+          "name": "huodongpage/ckhb/ckhb",
+          "pathName": "huodongpage/ckhb/ckhb",
+          "query": "",
+          "launchMode": "default",
+          "scene": null
+        },
+        {
+          "name": "huodongpage/58tjjxq/58tjjxq",
+          "pathName": "huodongpage/58tjjxq/58tjjxq",
+          "query": "",
+          "launchMode": "default",
+          "scene": null
+        },
+        {
+          "name": "subpackagesDDD/688jhym/688jhym",
+          "pathName": "subpackagesDDD/688jhym/688jhym",
+          "query": "",
+          "launchMode": "default",
+          "scene": null
+        },
+        {
+          "name": "subpackagesDDD/kq1113bm/kq1113bm",
+          "pathName": "subpackagesDDD/kq1113bm/kq1113bm",
+          "query": "",
+          "launchMode": "default",
+          "scene": null
+        },
+        {
+          "name": "subD/zhinengti/zhinengti",
+          "pathName": "subD/zhinengti/zhinengti",
+          "query": "",
+          "launchMode": "default",
+          "scene": null
         },
         {
           "name": "subD/zhinengti/zhinengti",

@@ -388,33 +388,33 @@ page {
   height: 132rpx;
 }
 
-.prediction-team-logo-linhai {
+.prediction-team-logo-cangnan {
   width: 158rpx;
   height: 174rpx;
 }
 
-.prediction-wrap-support .prediction-team-logo-linhai {
+.prediction-wrap-support .prediction-team-logo-cangnan {
   width: 124rpx;
   height: 142rpx;
 }
 
-.prediction-wrap-guess .prediction-team-logo-linhai {
+.prediction-wrap-guess .prediction-team-logo-cangnan {
   width: 124rpx;
   height: 142rpx;
 }
 
-.prediction-team-logo-ruian {
+.prediction-team-logo-yiwu {
   width: 164rpx;
   height: 164rpx;
 }
 
-.prediction-wrap-support .prediction-team-logo-ruian {
+.prediction-wrap-support .prediction-team-logo-yiwu {
   width: 132rpx;
   height: 132rpx;
   margin-top: 10rpx;
 }
 
-.prediction-wrap-guess .prediction-team-logo-ruian {
+.prediction-wrap-guess .prediction-team-logo-yiwu {
   width: 132rpx;
   height: 132rpx;
   margin-top: 10rpx;

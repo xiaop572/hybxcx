@@ -24,6 +24,7 @@ const TEAM_PINYIN_MAP = {
   诸暨: 'zhuji',
   富阳: 'fuyang',
   金华: 'jinhua',
+  玉环: 'yuhuan',
   临海: 'linhai',
   临安: 'linan',
   鹿城: 'lucheng',
@@ -32,6 +33,9 @@ const TEAM_PINYIN_MAP = {
   洞头: 'dongtou',
   乐清: 'yueqing',
   瑞安: 'ruian',
+  永康: 'yongkang',
+  海宁: 'haining',
+  义乌: 'yiwu',
   永嘉: 'yongjia',
   文成: 'wencheng',
   平阳: 'pingyang',
@@ -59,25 +63,32 @@ const SUPPORT_POPULARITY_STEP = 10
 
 const MATCH_ASSETS = {
   linhai: asset('linhailogo.png'),
-  ruian: asset('ruianlogo.png'),
+  ruian: asset('ruian.png'),
+  cangnan: asset('cangnanlogo.png'),
+  yongkang: asset('yongkang.png'),
+  wenzhou: asset('wenzhoulogo.png'),
+  haining: asset('haininglogo.png'),
+  yiwu: asset('yiwulogo.png'),
+  jinhua: asset('jinhualogo.png'),
+  yuhuan: asset('yuhuan.png'),
   vs: asset('zbayure-vs.png')
 }
 
 const WINNER_OPTION_ASSETS = {
-  linhaiActive: asset('wzcaita.png'),
-  linhaiInactive: asset('wzxuanta.png'),
-  ruianActive: asset('zjcaita.png'),
-  ruianInactive: asset('zjxuanta.png')
+  cangnanActive: asset('wzcaita.png'),
+  cangnanInactive: asset('wzxuanta.png'),
+  yiwuActive: asset('zjcaita.png'),
+  yiwuInactive: asset('zjxuanta.png')
 }
 
 const MATCH_INFO = {
-  homeTeamName: '临海队',
-  awayTeamName: '瑞安队',
-  matchTime: '2026-09-22',
-  deadlineText: '2026年9月22日19：29（开赛前）'
+  homeTeamName: '苍南队',
+  awayTeamName: '义乌队',
+  matchTime: '2026-11-27',
+  deadlineText: '2026年11月27日19:00'
 }
 
-const MATCH_DEADLINE = new Date(2026, 8, 22, 19, 29, 0)
+const MATCH_DEADLINE = new Date('2026-11-27T19:00:00+08:00')
 
 const MEDAL_LEVELS = [
   { score: 10000, image: 'zbayure-medal-gold.png' },
@@ -387,12 +398,32 @@ function teamLogo(type, pinyin) {
     return MATCH_ASSETS.ruian
   }
 
+  if (pinyin === 'cangnan') {
+    return MATCH_ASSETS.cangnan
+  }
+
+  if (pinyin === 'yongkang') {
+    return MATCH_ASSETS.yongkang
+  }
+
   if (pinyin === 'jinhua') {
     return MATCH_ASSETS.jinhua
   }
 
+  if (pinyin === 'yuhuan') {
+    return MATCH_ASSETS.yuhuan
+  }
+
   if (pinyin === 'wenzhou') {
     return MATCH_ASSETS.wenzhou
+  }
+
+  if (pinyin === 'haining') {
+    return MATCH_ASSETS.haining
+  }
+
+  if (pinyin === 'yiwu') {
+    return MATCH_ASSETS.yiwu
   }
 
   const prefix = type === 'guess' ? 'guess-team' : 'support-team'
@@ -614,12 +645,12 @@ Page({
     guessDeadlineText: MATCH_INFO.deadlineText,
     selectedWinner: '',
     scoreGuess: {
-      linhai: '',
-      ruian: ''
+      cangnan: '',
+      yiwu: ''
     },
     match: {
-      linhai: { logo: MATCH_ASSETS.linhai },
-      ruian: { logo: MATCH_ASSETS.ruian },
+      cangnan: { logo: MATCH_ASSETS.cangnan },
+      yiwu: { logo: MATCH_ASSETS.yiwu },
       vsLogo: MATCH_ASSETS.vs
     },
     winnerOptionAssets: WINNER_OPTION_ASSETS,
@@ -848,7 +879,7 @@ Page({
       return
     }
 
-    if (isScoreGuess && (!this.data.scoreGuess.linhai || !this.data.scoreGuess.ruian)) {
+    if (isScoreGuess && (!this.data.scoreGuess.cangnan || !this.data.scoreGuess.yiwu)) {
       wx.showToast({
         title: '请输入两队比分',
         icon: 'none'
@@ -874,10 +905,10 @@ Page({
     }
 
     if (isScoreGuess) {
-      requestData.homeScore = Number(this.data.scoreGuess.linhai)
-      requestData.awayScore = Number(this.data.scoreGuess.ruian)
+      requestData.homeScore = Number(this.data.scoreGuess.cangnan)
+      requestData.awayScore = Number(this.data.scoreGuess.yiwu)
     } else {
-      requestData.guessTeamName = this.data.selectedWinner === 'linhai'
+      requestData.guessTeamName = this.data.selectedWinner === 'cangnan'
         ? MATCH_INFO.homeTeamName
         : MATCH_INFO.awayTeamName
     }

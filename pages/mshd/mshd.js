@@ -19,6 +19,13 @@ Page({
     currentHour: 0,
     activeCategory: 'zx',
     activeTab: 0,
+    activeAnnualCardIndex: 0,
+    annualCards: [
+      { id: 3191, title: '美力加倍卡', image: 'mshd2027-card-beauty.png' },
+      { id: 3192, title: '全家安康卡', image: 'mshd2027-card-family.png' },
+      { id: 3193, title: '全能护盾卡', image: 'mshd2027-card-shield.png' },
+      { id: 3194, title: '辣妈回归卡', image: 'mshd2027-card-mom.png' }
+    ],
     zhuliCount: 0, // 当前助力次数，从接口获取
     zhuliPercent: 0, // 进度条百分比
     jfspList: [],
@@ -49,10 +56,22 @@ Page({
     }
     this.getProList()
     this.getPro()
-    this.getZhuliCount() // 获取助力次数
     this.setData({
       currentHour: new Date().getHours()
     });
+  },
+  selectAnnualTab(e) {
+    this.setData({
+      activeAnnualCardIndex: Number(e.currentTarget.dataset.index)
+    })
+  },
+  onAnnualCardChange(e) {
+    const { current, source } = e.detail
+    if (source === 'touch' && current !== this.data.activeAnnualCardIndex) {
+      this.setData({
+        activeAnnualCardIndex: current
+      })
+    }
   },
   // 获取助力次数
   getZhuliCount() {
@@ -133,11 +152,10 @@ Page({
       },
       success: (res) => {
         if (res.data.status) {
-          // 新的数据结构：data 直接是数组
-          const dataList = res.data.data || [];
-          // 最多显示4个时间选项卡
+          const jrmspro = (res.data.data || []).slice(0, 4);
           this.setData({
-            jrmspro: dataList.slice(0, 4),
+            jrmspro,
+            activeTab: this.data.activeTab < jrmspro.length ? this.data.activeTab : 0,
             hxmspro: []
           })
         }
@@ -260,7 +278,6 @@ Page({
     // }
     this.getPro()
     this.getProList();
-    this.getZhuliCount(); // 刷新助力次数
     this.getJifenList();
   },
   getPro(category = 'zx') {
@@ -271,7 +288,7 @@ Page({
       tj: 60  // 体检
     };
     req({
-      url: util.baseUrl + "/newapi/api/topic/topicpagelist",
+      url: util.baseUrl + "/newapi/api/topic/topicpagelist2",
       method: "POST",
       data: {
         "stype": stypeMap[category],

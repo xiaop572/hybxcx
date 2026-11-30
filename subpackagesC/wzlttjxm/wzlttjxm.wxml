@@ -5,6 +5,7 @@
 <view class="quota-card">
   <view class="quota-title">{{quotaLabel}} 套餐额度：{{maxmoney}}元</view>
   <view class="quota-desc">{{quotaDesc}}<text wx:if="{{age}}">，{{age}}周岁</text></view>
+  <view class="quota-rule">请用完套餐额度，所选项目合计须大于{{maxmoney}}元，超出部分自费。</view>
 </view>
 <block wx:if="{{dxvis}}">
   <view wx:for="{{xmList}}" wx:key="id" wx:for-index="idx" wx:for-item="item" class="item">

@@ -181,6 +181,14 @@ page {
   margin-top: 8rpx;
 }
 
+.quota-rule {
+  color: #a65a16;
+  font-size: 24rpx;
+  font-weight: bold;
+  line-height: 36rpx;
+  margin-top: 12rpx;
+}
+
 .empty {
   padding: 100rpx 48rpx;
   text-align: center;

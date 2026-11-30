@@ -1,3 +1,23 @@
+<template name="mobile-analysis">
+  <view class="mobile-analysis-card {{embedded ? 'mobile-analysis-card-embedded' : ''}}">
+    <view class="mobile-analysis-title">{{visual.title}}</view>
+    <view class="mobile-analysis-note">{{visual.note}}</view>
+    <view class="mobile-analysis-frame" style="{{visual.previewCard.frameStyle}}" bindtap="previewMobileAnalysis" data-msg-index="{{msgIndex}}" data-attachment="{{attachment}}" data-visual-kind="{{visualKind}}">
+      <image class="mobile-analysis-image" src="{{visual.previewCard.source}}" mode="aspectFill" style="{{visual.previewCard.imageStyle}}"></image>
+      <view wx:for="{{visual.previewCard.boxes}}" wx:for-item="box" wx:key="label" class="mobile-analysis-box" style="{{box.style}}"><text class="mobile-analysis-number">{{box.label}}</text></view>
+      <text class="mobile-analysis-zoom">点击放大</text>
+    </view>
+    <view wx:if="{{showDetails && visual.summary}}" class="mobile-analysis-summary">{{visual.summary}}</view>
+    <view wx:if="{{visual.error}}" class="mobile-analysis-summary">{{visual.error}}</view>
+    <view wx:if="{{showDetails}}" class="mobile-analysis-legend" wx:for="{{visual.issues}}" wx:for-item="issue" wx:key="index">
+      <text class="mobile-analysis-legend-number">{{issue.index}}</text>
+      <view class="mobile-analysis-legend-body">
+        <view class="mobile-analysis-issue-title">{{issue.title}}</view>
+        <view wx:if="{{issue.description}}" class="mobile-analysis-description">{{issue.description}}</view>
+      </view>
+    </view>
+  </view>
+</template>
 <!-- subpageC/diagnosis/diagnosis.wxml -->
 <view class="container1">
   <!-- 顶部标题 -->
@@ -49,21 +69,60 @@
 
       <!-- AI消息 -->
       <view wx:else class="ai-message">
-        <view wx:if="{{item.report}}" class="diagnosis-report-card">
+        <view wx:if="{{item.qwenThinking.content}}" class="thinking-panel">
+          <view class="thinking-toggle" bindtap="toggleDiagnosisThinking" data-index="{{msgIndex}}" role="button" aria-label="{{item.thinkingExpanded ? '收起小慧思考过程' : '展开小慧思考过程'}}">
+            <view class="thinking-heading">小慧思考过程 <text class="thinking-state">{{item.qwenThinking.status === 'thinking' ? '思考中' : item.qwenThinking.status === 'answering' ? '正在生成结果' : item.qwenThinking.status === 'failed' ? '已中断' : item.progress ? '思考结束，整理分析中' : '已完成'}}</text></view>
+            <text class="thinking-action">{{item.thinkingExpanded ? '收起 −' : '展开 +'}}</text>
+          </view>
+          <view wx:if="{{item.thinkingExpanded}}" class="thinking-body">
+            <view class="thinking-model">小慧 · 生成过程供参考，请以最终报告为准</view>
+            <scroll-view class="thinking-scroll" scroll-y scroll-top="{{item.thinkingScrollTop || 0}}" scroll-with-animation="{{false}}">
+              <view class="thinking-scroll-content"><rich-text class="model-markdown" nodes="{{item.qwenThinkingHtml}}" user-select="{{true}}"></rich-text><view class="thinking-scroll-tail"></view></view>
+            </scroll-view>
+          </view>
+        </view>
+        <view wx:if="{{item.progress}}" class="diagnosis-progress-card">
+          <view class="progress-head">
+            <view class="progress-stage"><view wx:if="{{!item.progress.failed}}" class="progress-pulse"></view>{{item.progress.stageLabel}}</view>
+            <text class="progress-elapsed">{{item.progress.elapsedText}}</text>
+          </view>
+          <view class="progress-description">{{item.progress.stageMessage}}</view>
+          <view wx:if="{{item.progress.connectionNote}}" class="progress-note">{{item.progress.connectionNote}}</view>
+          <view wx:if="{{item.progress.sections.length}}" class="progress-results">
+            <view class="progress-results-label">已返回的分析</view>
+            <view wx:for="{{item.progress.sections}}" wx:for-item="section" wx:key="key" class="progress-section">
+              <view class="progress-section-title">{{section.title}}</view>
+              <rich-text class="progress-section-content model-markdown" nodes="{{section.contentHtml}}" user-select="{{true}}"></rich-text>
+            </view>
+          </view>
+          <view wx:if="{{item.progress.reply}}" class="progress-main-reply">
+            <view class="progress-section-title">分析回复</view>
+            <rich-text class="progress-section-content model-markdown" nodes="{{item.progress.replyHtml}}" user-select="{{true}}"></rich-text>
+          </view>
+          <view wx:if="{{item.progress.followupQuestions.length}}" class="progress-followups">
+            <view class="progress-section-title">接下来可以了解</view>
+            <view wx:for="{{item.progress.followupQuestions}}" wx:key="index" wx:for-item="question" class="progress-followup">{{question}}</view>
+          </view>
+          <view wx:if="{{item.progress.sections.length || item.progress.reply}}" class="progress-note {{item.progress.failed ? 'progress-error-note' : 'progress-generating-note'}}">{{item.progress.failed ? '已保留本次返回的部分内容，可重新上传照片重试。' : '请稍等，结果正在生成中…'}}</view>
+        </view>
+        <view wx:elif="{{item.report}}" class="diagnosis-report-card">
+          <view wx:if="{{item.reportPending}}" class="progress-note">报告已生成，可以先查看。摘要和推荐问题正在补充。</view>
+          <view wx:if="{{item.report.openingSummary}}" class="face-issue-summary report-opening-summary">
+            <view class="face-issue-summary-title">概括总结</view>
+            <view class="face-issue-summary-content">{{item.report.openingSummary}}</view>
+          </view>
           <view class="result-hero">
             <view class="hero-title">{{item.report.title}}</view>
             <view class="hero-subtitle">{{item.report.subtitle}}</view>
             <view class="hero-line"></view>
           </view>
 
+          <template wx:if="{{item.report.mobileVisual}}" is="mobile-analysis" data="{{visual: item.report.mobileVisual, msgIndex: msgIndex, attachment: false, showDetails: false}}" />
+
           <view class="face-issue-section" wx:if="{{item.report.faceVisionIssueList.length || item.report.faceVisionCaveats.length || item.report.faceVisionDisclaimer}}">
             <view class="face-issue-section-head" wx:if="{{item.report.faceVisionIssueList.length}}">
               <view class="face-issue-section-title">面部问题识别</view>
               <view class="face-issue-count">{{item.report.faceVisionIssueList.length}} 项</view>
-            </view>
-            <view wx:if="{{item.report.faceVisionSummary}}" class="face-issue-summary">
-              <view class="face-issue-summary-title">概括性分析</view>
-              <view class="face-issue-summary-content">{{item.report.faceVisionSummary}}</view>
             </view>
             <view class="face-issue-item" wx:for="{{item.report.faceVisionIssueList}}" wx:for-item="issueItem" wx:key="index">
               <view class="face-issue-item-head">
@@ -71,7 +130,8 @@
                 <view class="face-issue-heading">
                   <view class="face-issue-title-line">
                     <text wx:if="{{issueItem.category}}" class="face-issue-category">{{issueItem.category}}</text>
-                    <text class="face-issue-title">{{issueItem.title}}</text>
+                    <text wx:if="{{issueItem.statusText}}" class="face-issue-category">{{issueItem.statusText}}</text>
+                    <text wx:if="{{issueItem.showTitle}}" class="face-issue-title">{{issueItem.title}}</text>
                   </view>
                 </view>
               </view>
@@ -91,8 +151,8 @@
                 </view>
               </view>
               <view wx:if="{{issueItem.possibleOptionsText}}" class="face-issue-options">
-                <text class="face-issue-options-label">可讨论方向</text>
-                <text class="face-issue-options-content">{{issueItem.possibleOptionsText}}</text>
+                <text class="face-issue-options-label">解决方案</text>
+                <view class="face-issue-options-content" wx:for="{{issueItem.solutions}}" wx:for-item="solution" wx:key="index">{{index + 1}}. {{solution}}</view>
               </view>
             </view>
             <view wx:for="{{item.report.faceVisionCaveats}}" wx:for-item="caveat" wx:key="index" class="face-issue-note">
@@ -103,7 +163,12 @@
             </view>
           </view>
 
-          <view class="overall-card" wx:if="{{!item.report.faceVisionIssueList.length && item.report.overallIntro}}">
+          <view wx:if="{{item.report.faceVisionIssueList.length && item.content}}" class="report-answer-text">
+            <view class="report-answer-title">详细回复</view>
+            <rich-text class="model-markdown" nodes="{{item.replyHtml}}" user-select="{{true}}"></rich-text>
+          </view>
+
+          <view class="overall-card" wx:if="{{!item.report.noFaceProblems && !item.report.faceVisionIssueList.length && item.report.overallIntro}}">
             <view class="overall-head">
               <view class="overall-title">整体先看</view>
             </view>
@@ -120,7 +185,8 @@
             </view>
           </view>
 
-          <view class="image-echo-section" wx:if="{{item.report.imageEchoList.length}}">
+
+          <view class="image-echo-section" wx:if="{{!item.report.mobileVisual && item.report.imageEchoList.length}}">
             <scroll-view class="image-echo-scroll" scroll-x scroll-with-animation enhanced show-scrollbar="{{false}}" scroll-left="{{item.report.imageEchoScrollLeft || 0}}">
               <view class="image-echo-row">
                 <view class="image-echo-card {{item.report.activeEchoCardIndex === imageIndex ? 'image-echo-card-active' : ''}} {{imageItem.action === 'toggle-drilldown' && item.report.showVisualDrilldown ? 'image-echo-card-drilldown-open' : ''}} {{imageItem.displayFullImage ? 'image-echo-card-full-image' : ''}}" id="msg-{{msgIndex}}-image-echo-card-{{imageIndex}}" wx:for="{{item.report.imageEchoList}}" wx:for-item="imageItem" wx:for-index="imageIndex" wx:key="title" bindtap="handleImageEchoTap" data-msg-index="{{msgIndex}}" data-index="{{imageIndex}}" data-section-key="{{imageItem.sectionKey}}" data-url="{{imageItem.image}}">
@@ -182,10 +248,44 @@
             <view class="quick-question" wx:for="{{item.report.quickQuestions}}" wx:for-item="question" wx:key="index" bindtap="askReportQuestion" data-text="{{question}}">{{question}}</view>
           </view>
         </view>
+        <view wx:elif="{{item.analysisAttachment.openingSummary || item.analysisAttachment.previewCard || item.analysisAttachment.faceVisionIssueList.length}}" class="diagnosis-report-card followup-report-card">
+          <view wx:if="{{item.analysisAttachment.openingSummary}}" class="face-issue-summary report-opening-summary">
+            <view class="face-issue-summary-title">概括总结</view>
+            <view class="face-issue-summary-content">{{item.analysisAttachment.openingSummary}}</view>
+          </view>
+          <view wx:if="{{item.content}}" class="report-answer-text followup-answer-text" bindlongpress="copyMessage" data-content="{{item.content}}">
+            <view class="report-answer-title">本轮回复</view>
+            <rich-text class="model-markdown" nodes="{{item.replyHtml}}" user-select="{{true}}"></rich-text>
+          </view>
+          <template wx:if="{{item.analysisAttachment.previewCard}}" is="mobile-analysis" data="{{visual: item.analysisAttachment, msgIndex: msgIndex, attachment: true, showDetails: false, embedded: true}}" />
+          <view wx:if="{{item.analysisAttachment.faceVisionIssueList.length}}" class="face-issue-section">
+            <view class="face-issue-section-head">
+              <view class="face-issue-section-title">面部问题识别</view>
+              <view class="face-issue-count">{{item.analysisAttachment.faceVisionIssueList.length}} 项</view>
+            </view>
+            <view class="face-issue-item" wx:for="{{item.analysisAttachment.faceVisionIssueList}}" wx:for-item="issueItem" wx:key="index">
+              <view class="face-issue-item-head">
+                <view class="face-issue-index">{{issueItem.index}}</view>
+                <view class="face-issue-heading"><view class="face-issue-title-line">
+                  <text wx:if="{{issueItem.category}}" class="face-issue-category">{{issueItem.category}}</text>
+                    <text wx:if="{{issueItem.statusText}}" class="face-issue-category">{{issueItem.statusText}}</text>
+                  <text wx:if="{{issueItem.showTitle}}" class="face-issue-title">{{issueItem.title}}</text>
+                </view></view>
+              </view>
+              <view class="face-issue-description">{{issueItem.description}}</view>
+              <view wx:if="{{issueItem.severity || issueItem.priority || issueItem.confidenceText}}" class="face-issue-meta">
+                <view wx:if="{{issueItem.severity}}" class="face-issue-meta-item"><text class="face-issue-meta-label">关注程度</text><text class="face-issue-meta-value">{{issueItem.severity}}</text></view>
+                <view wx:if="{{issueItem.priority}}" class="face-issue-meta-item"><text class="face-issue-meta-label">优先级</text><text class="face-issue-meta-value">{{issueItem.priority}}</text></view>
+                <view wx:if="{{issueItem.confidenceText}}" class="face-issue-meta-item"><text class="face-issue-meta-label">置信度</text><text class="face-issue-meta-value">{{issueItem.confidenceText}}</text></view>
+              </view>
+              <view wx:if="{{issueItem.possibleOptionsText}}" class="face-issue-options"><text class="face-issue-options-label">解决方案</text><view class="face-issue-options-content" wx:for="{{issueItem.solutions}}" wx:for-item="solution" wx:key="index">{{index + 1}}. {{solution}}</view></view>
+            </view>
+          </view>
+        </view>
         <view wx:else class="message-bubble ai-bubble" bindlongpress="copyMessage" data-content="{{item.content}}">
           <block wx:for="{{item.messageParts}}" wx:key="index" wx:for-item="part">
             <!-- 普通文本 -->
-            <rich-text wx:if="{{part.type === 'text'}}" nodes="{{part.content}}"></rich-text>
+            <rich-text wx:if="{{part.type === 'text'}}" class="model-markdown" nodes="{{part.content}}" user-select="{{true}}"></rich-text>
             <!-- 见面礼链接 -->
             <text wx:if="{{part.type === 'gift-link'}}" class="gift-link-text" bindtap="handleGiftLinkTap">{{part.content}}</text>
           </block>
@@ -203,7 +303,7 @@
     </view>
 
     <!-- AI正在输入 -->
-    <view wx:if="{{isAiTyping}}" class="ai-message" id="loading-msg">
+    <view wx:if="{{isAiTyping && !hasDiagnosisProgress}}" class="ai-message" id="loading-msg">
       <view class="loading-card">
         <view class="loading-spinner"></view>
         <text class="loading-text">小慧正在努力分析中</text>
@@ -261,43 +361,26 @@
     </view>
   </view>
 
-  <!-- 见面礼弹窗 -->
-  <view wx:if="{{showGiftModal}}" class="gift-modal-overlay" bindtap="hideGiftModal">
-    <view class="gift-modal-content" catchtap="">
-      <button class="gift-modal-button" open-type="getPhoneNumber" bindgetphonenumber="getPhoneNumber">
-        <image class="gift-modal-image" src="https://wx.pmc-wz.com/materials/hmb/xhlqkq.png" mode="widthFix"></image>
-      </button>
-    </view>
-  </view>
-
   <!-- 实名验证弹窗 -->
   <view wx:if="{{showRealNameModal}}" class="real-name-modal-overlay">
     <view class="real-name-modal-content">
       <view class="real-name-title">实名验证</view>
       <view class="real-name-subtitle">为了更好地为您服务，请完成实名验证</view>
 
-      <!-- 姓名输入 -->
       <view class="real-name-input-group">
         <view class="input-label">姓名</view>
         <input class="real-name-input" placeholder="请输入您的真实姓名" value="{{realName}}" bindinput="handleNameInput" maxlength="20" />
       </view>
 
-      <!-- 手机号获取 -->
       <view class="real-name-input-group">
         <view class="input-label">手机号</view>
         <view class="phone-row">
-          <input class="real-name-input phone-input" placeholder="请输入手机号" value="{{realPhone}}" bindinput="handlePhoneInput" type="number" maxlength="11" disabled="false" />
-          <button class="get-phone-btn" open-type="getPhoneNumber" bindgetphonenumber="getRealPhoneNumber">
-            一键获取
-          </button>
+          <input class="real-name-input phone-input" placeholder="请输入手机号" value="{{realPhone}}" bindinput="handlePhoneInput" type="number" maxlength="11" />
+          <button class="get-phone-btn" open-type="getPhoneNumber" bindgetphonenumber="getRealPhoneNumber">一键获取</button>
         </view>
       </view>
 
-
-      <!-- 提交按钮 -->
-      <view class="real-name-submit-btn" bindtap="submitRealName">
-        提交
-      </view>
+      <view class="real-name-submit-btn" bindtap="submitRealName">提交</view>
     </view>
   </view>
 
@@ -386,8 +469,10 @@
         <view class="focus-preview-close" bindtap="closeFocusPreview">×</view>
       </view>
       <view class="focus-preview-body">
-        <view class="focus-crop-frame focus-preview-frame" style="{{focusPreviewCard.frameStyle}}">
-          <image class="focus-crop-img" src="{{focusPreviewCard.source}}" mode="scaleToFill" style="{{focusPreviewCard.imageStyle}}"></image>
+        <movable-area class="focus-preview-viewport" style="{{focusPreviewViewportStyle}}" scale-area bindtouchstart="startFocusPreviewGesture" bindtouchend="endFocusPreviewGesture" bindtouchcancel="endFocusPreviewGesture" catchtouchmove="preventBubble">
+          <movable-view class="focus-preview-movable" style="{{focusPreviewImageStyle}}" direction="all" scale scale-min="1" scale-max="4" scale-value="{{focusPreviewScale}}" x="{{focusPreviewX}}" y="{{focusPreviewY}}" animation="{{false}}" inertia="{{false}}" bindscale="handleFocusPreviewScale" bindchange="handleFocusPreviewMove">
+        <view class="focus-crop-frame focus-preview-frame">
+          <image class="focus-crop-img" src="{{focusPreviewCard.source}}" mode="aspectFit" style="{{focusPreviewCard.imageStyle}}"></image>
           <view wx:for="{{focusPreviewCard.points}}" wx:for-item="point" wx:key="index" class="focus-point {{point.active ? 'focus-point-active' : ''}}" style="{{point.style}}">
             <text wx:if="{{point.active}}" class="focus-point-label" style="{{point.labelStyle}}">{{point.index}}</text>
           </view>
@@ -395,7 +480,21 @@
             <text class="focus-box-label">{{box.label}}</text>
           </view>
         </view>
-        <view wx:if="{{focusPreviewCard.summary}}" class="focus-preview-desc">11{{focusPreviewCard.summary}}</view>
+          </movable-view>
+        </movable-area>
+        <view class="focus-preview-zoom-controls">
+          <button class="focus-preview-zoom-button" bindtap="changeFocusPreviewZoom" data-step="-0.5" disabled="{{focusPreviewZoomPercent <= 100}}" aria-label="缩小图片">−</button>
+          <text class="focus-preview-zoom-value">{{focusPreviewZoomPercent}}%</text>
+          <button class="focus-preview-zoom-button" bindtap="changeFocusPreviewZoom" data-step="0.5" disabled="{{focusPreviewZoomPercent >= 400}}" aria-label="放大图片">＋</button>
+          <button class="focus-preview-zoom-reset" bindtap="resetFocusPreviewZoom">复位</button>
+        </view>
+        <view class="focus-preview-zoom-hint">双指缩放，放大后可拖动查看</view>
+        <scroll-view class="focus-preview-legend-scroll" scroll-y>
+        <view wx:if="{{focusPreviewCard.issueLegend.length}}" class="focus-preview-legend">
+          <view wx:for="{{focusPreviewCard.issueLegend}}" wx:for-item="issue" wx:key="index" class="focus-preview-desc">{{issue.index}}. {{issue.showTitle ? issue.title : issue.category}}<text wx:if="{{issue.statusText}}"> · {{issue.statusText}}</text><text wx:if="{{!issue.hasBox}}">（未标框）</text></view>
+        </view>
+        <view wx:elif="{{focusPreviewCard.summary}}" class="focus-preview-desc">{{focusPreviewCard.summary}}</view>
+        </scroll-view>
       </view>
     </view>
   </view>

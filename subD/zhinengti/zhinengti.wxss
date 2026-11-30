@@ -298,6 +298,8 @@ page {
 /* AI消息 */
 .ai-message {
   display: flex;
+  flex-direction: column;
+  align-items: flex-start;
   justify-content: flex-start;
 }
 
@@ -310,6 +312,18 @@ page {
   font-size: 28rpx;
   line-height: 40rpx;
   box-shadow: 0 4rpx 12rpx rgba(0, 0, 0, 0.1);
+}
+
+.model-markdown {
+  display: block;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.progress-section-content.model-markdown {
+  white-space: normal;
 }
 
 .diagnosis-report-card {
@@ -470,6 +484,67 @@ page {
   word-break: break-all;
 }
 
+.diagnosis-report-card .report-opening-summary,
+.followup-report-card .report-opening-summary {
+  margin: 12rpx 0 20rpx;
+}
+
+.followup-report-card {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  margin: 16rpx 0 24rpx;
+  padding: 24rpx;
+  overflow: hidden;
+  border: 1rpx solid #d8e7f6;
+  border-radius: 24rpx;
+  background: #fff;
+  box-shadow: 0 8rpx 24rpx rgba(37, 110, 190, 0.12);
+}
+
+.followup-opening-summary {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.followup-answer-text {
+  margin: 16rpx 0 8rpx;
+  padding: 0;
+  box-shadow: none;
+}
+
+.followup-report-card .followup-answer-text {
+  margin: 16rpx 0 8rpx;
+  padding: 0;
+  background: transparent;
+}
+
+.report-answer-text {
+  margin: 16rpx 0 24rpx;
+  padding: 24rpx 26rpx;
+  color: #40566f;
+  background: #fff;
+  border-radius: 16rpx;
+  font-size: 29rpx;
+  line-height: 1.75;
+  overflow-wrap: anywhere;
+}
+
+.report-answer-title {
+  margin-bottom: 10rpx;
+  color: #173c64;
+  font-size: 30rpx;
+  font-weight: 600;
+}
+
+.report-answer-line {
+  margin-bottom: 14rpx;
+}
+
+.report-answer-line:last-child {
+  margin-bottom: 0;
+}
+
 .diagnosis-report-card .face-issue-summary-title {
   color: #1689ff;
   font-size: 27rpx;
@@ -529,7 +604,7 @@ page {
 .diagnosis-report-card .face-issue-title {
   min-width: 0;
   color: #163763;
-  font-size: 28rpx;
+  font-size: 32rpx;
   font-weight: 700;
   line-height: 1.5;
   word-break: break-all;
@@ -539,7 +614,7 @@ page {
 .diagnosis-report-card .face-issue-note {
   margin-top: 14rpx;
   color: #465a73;
-  font-size: 26rpx;
+  font-size: 30rpx;
   line-height: 1.75;
   word-break: break-all;
 }
@@ -1097,12 +1172,30 @@ page {
 }
 
 .focus-preview-body {
+  box-sizing: border-box;
   padding: 0 28rpx 28rpx;
 }
 
-.focus-preview-frame {
+.focus-preview-viewport {
+  overflow: hidden;
   border-radius: 20rpx;
+  background: #eef6ff;
 }
+
+.focus-preview-modal .focus-preview-frame {
+  width: 100%;
+  height: 100%;
+}
+
+.focus-preview-zoom-controls { display: flex; align-items: center; justify-content: center; gap: 18rpx; margin-top: 20rpx; }
+.focus-preview-zoom-button, .focus-preview-zoom-reset { margin: 0; padding: 0; height: 64rpx; line-height: 64rpx; background: #eef5ff; color: #276aa8; font-size: 30rpx; border-radius: 12rpx; }
+.focus-preview-zoom-button { width: 72rpx; }
+.focus-preview-zoom-reset { width: 100rpx; font-size: 24rpx; }
+.focus-preview-zoom-button::after, .focus-preview-zoom-reset::after { border: 0; }
+.focus-preview-zoom-button[disabled] { color: #a1afbc; background: #f3f6f9; }
+.focus-preview-zoom-value { width: 90rpx; text-align: center; color: #315778; font-size: 24rpx; }
+.focus-preview-zoom-hint { margin: 14rpx 0; text-align: center; color: #72869b; font-size: 22rpx; }
+.focus-preview-legend-scroll { max-height: 18vh; }
 
 .ai-text {
   display: block;
@@ -1402,3 +1495,151 @@ page {
   margin: 40rpx auto 0;
   box-shadow: 0 8rpx 16rpx rgba(90, 160, 255, 0.3);
 }
+.mobile-analysis-card {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  margin: 18rpx 0;
+  padding: 24rpx;
+  background: #fff;
+  border: 1rpx solid #d8e7f6;
+  border-radius: 24rpx;
+  overflow: hidden;
+  white-space: normal;
+}
+.mobile-analysis-card-embedded {
+  width: 100%;
+  margin: 12rpx 0 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+.mobile-analysis-title {
+  color: #173c64;
+  font-size: 34rpx;
+  font-weight: 600;
+}
+.mobile-analysis-note {
+  margin: 10rpx 0 20rpx;
+  color: #647c94;
+  font-size: 26rpx;
+  line-height: 1.6;
+}
+.mobile-analysis-frame {
+  position: relative;
+  width: 100%;
+  box-sizing: border-box;
+  overflow: hidden;
+  border-radius: 16rpx;
+  background: #eff5fa;
+}
+.mobile-analysis-image {
+  position: absolute;
+  display: block;
+}
+.mobile-analysis-box {
+  position: absolute;
+  border: 3rpx solid #147bce;
+  box-sizing: border-box;
+}
+.mobile-analysis-number {
+  position: absolute;
+  top: 0;
+  left: 0;
+  min-width: 34rpx;
+  height: 34rpx;
+  padding: 2rpx;
+  background: #147bce;
+  color: #fff;
+  text-align: center;
+  font-size: 26rpx;
+  line-height: 34rpx;
+  border-radius: 0 0 8rpx 0;
+}
+.mobile-analysis-zoom {
+  position: absolute;
+  right: 12rpx;
+  bottom: 12rpx;
+  padding: 8rpx 14rpx;
+  border-radius: 20rpx;
+  background: rgba(15, 40, 65, 0.75);
+  color: #fff;
+  font-size: 24rpx;
+}
+.mobile-analysis-summary {
+  margin-top: 20rpx;
+  font-size: 30rpx;
+  line-height: 1.7;
+  color: #3e566f;
+  overflow-wrap: anywhere;
+}
+.mobile-analysis-legend {
+  display: flex;
+  align-items: flex-start;
+  gap: 16rpx;
+  padding: 24rpx 0;
+  border-bottom: 1rpx solid #eaf0f6;
+}
+.mobile-analysis-legend:last-child { border-bottom: 0; padding-bottom: 0; }
+.mobile-analysis-legend-number {
+  flex-shrink: 0;
+  width: 40rpx;
+  height: 40rpx;
+  background: #e8f3ff;
+  color: #147bce;
+  border-radius: 50%;
+  font-size: 28rpx;
+  line-height: 40rpx;
+  text-align: center;
+}
+.mobile-analysis-legend-body { flex: 1; min-width: 0; }
+.mobile-analysis-issue-title {
+  font-size: 32rpx;
+  font-weight: 600;
+  line-height: 1.6;
+  color: #173c64;
+  overflow-wrap: anywhere;
+}
+.mobile-analysis-description {
+  margin-top: 8rpx;
+  font-size: 30rpx;
+  line-height: 1.7;
+  color: #4d6278;
+  overflow-wrap: anywhere;
+}
+.diagnosis-progress-card,
+.thinking-panel {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  background: #fff;
+  border-radius: 24rpx;
+}
+
+.thinking-panel { margin-bottom: 14rpx; border: 1rpx solid #d9e7f4; }
+.thinking-toggle { display: flex; justify-content: space-between; align-items: center; min-height: 88rpx; padding: 0 26rpx; gap: 16rpx; }
+.thinking-heading { color: #315778; font-size: 25rpx; font-weight: 600; }
+.thinking-state { font-size: 21rpx; font-weight: 400; color: #72869b; margin-left: 10rpx; }
+.thinking-action { color: #327bc4; font-size: 23rpx; white-space: nowrap; }
+.thinking-body { padding: 0 26rpx 26rpx; }
+.thinking-model { color: #8795a3; font-size: 20rpx; line-height: 1.6; margin-bottom: 18rpx; }
+.thinking-scroll { max-height: 380rpx; color: #65798b; font-size: 24rpx; line-height: 1.85; white-space: pre-wrap; overflow-wrap: anywhere; }
+.thinking-scroll-tail { height: 1px; }
+.diagnosis-progress-card { padding: 30rpx 28rpx; }
+.progress-head { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; }
+.progress-stage { display: flex; align-items: center; color: #244b70; font-size: 29rpx; font-weight: 600; }
+.progress-pulse { width: 12rpx; height: 12rpx; border-radius: 50%; background: #3c8bdf; margin-right: 14rpx; animation: analysis-pulse 1.5s ease-in-out infinite; }
+.progress-elapsed { color: #8998a7; font-size: 21rpx; white-space: nowrap; }
+.progress-description { color: #72869a; font-size: 24rpx; line-height: 1.75; margin-top: 16rpx; }
+.progress-results { margin-top: 32rpx; border-top: 1rpx solid #e9eff5; padding-top: 24rpx; }
+.progress-results-label { color: #397bb9; font-size: 22rpx; letter-spacing: 2rpx; margin-bottom: 20rpx; }
+.progress-section + .progress-section { margin-top: 28rpx; }
+.progress-section-title { color: #2c4d69; font-size: 26rpx; font-weight: 600; margin-bottom: 10rpx; }
+.progress-section-content { display: block; color: #526b82; font-size: 25rpx; line-height: 1.9; white-space: pre-wrap; overflow-wrap: anywhere; }
+.progress-main-reply { border-top: 1rpx solid #e9eff5; margin-top: 30rpx; padding-top: 26rpx; }
+.progress-followups { margin-top: 28rpx; }
+.progress-followup { color: #3c79ad; background: #f1f7fc; font-size: 24rpx; line-height: 1.7; padding: 15rpx 20rpx; border-radius: 12rpx; margin-top: 12rpx; }
+.progress-note { margin-top: 22rpx; color: #8997a4; font-size: 21rpx; line-height: 1.7; }
+.progress-generating-note { padding: 16rpx 20rpx; border-left: 6rpx solid #3184d9; border-radius: 8rpx; background: #eaf4ff; color: #205f9e; font-size: 26rpx; font-weight: 600; }
+@keyframes analysis-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }

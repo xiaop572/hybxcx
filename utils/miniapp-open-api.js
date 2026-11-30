@@ -289,6 +289,102 @@ function sendMessage(conversationId, data) {
   })
 }
 
+function readFileAsBase64(filePath) {
+  return new Promise((resolve, reject) => {
+    if (!filePath || typeof wx === 'undefined' || !wx.getFileSystemManager) {
+      reject(new Error('无法读取本地图片'))
+      return
+    }
+    wx.getFileSystemManager().readFile({
+      filePath,
+      encoding: 'base64',
+      success: res => resolve(String(res && res.data || '')),
+      fail: err => reject(new Error((err && (err.errMsg || err.message)) || '读取本地图片失败'))
+    })
+  })
+}
+
+function uploadConversationImageBase64(conversationId, filePath) {
+  return Promise.all([waitForMiniappOpenid(), readFileAsBase64(filePath)]).then(([openid, imageBase64]) => {
+    if (!imageBase64) throw new Error('读取本地图片为空')
+    const pathParts = String(filePath || '').split(/[\\/]/)
+    return new Promise((resolve, reject) => {
+      wx.request({
+        url: buildOpenApiUrl(`/conversations/${encodeURIComponent(conversationId || '')}/images/upload-base64`),
+        method: 'POST',
+        timeout: DEFAULT_TIMEOUT,
+        data: {
+          imageBase64,
+          fileName: pathParts[pathParts.length - 1] || 'upload.jpg',
+          mimeType: /\.png$/i.test(filePath) ? 'image/png' : /\.webp$/i.test(filePath) ? 'image/webp' : 'image/jpeg'
+        },
+        header: Object.assign({ 'Content-Type': 'application/json; charset=UTF-8' }, buildAuthHeaders({}, openid)),
+        success(res) {
+          const payload = safeParseJson(res && res.data)
+          if (res.statusCode >= 200 && res.statusCode < 300 && payload && payload.resourceId) {
+            resolve(payload)
+            return
+          }
+          reject(new Error(pickMessage(payload) || `HTTP ${res.statusCode}`))
+        },
+        fail(err) {
+          reject(new Error((err && (err.errMsg || err.message)) || '图片上传失败'))
+        }
+      })
+    })
+  })
+}
+
+function uploadConversationImage(conversationId, filePath, onProgress) {
+  if (onProgress) onProgress({ stage: 'uploading', message: '正在上传照片' })
+  return waitForMiniappOpenid().then(openid => new Promise((resolve, reject) => {
+    wx.uploadFile({
+      url: buildOpenApiUrl(`/conversations/${encodeURIComponent(conversationId || '')}/images/upload`),
+      filePath,
+      name: 'file',
+      timeout: DEFAULT_TIMEOUT,
+      header: buildAuthHeaders({}, openid),
+      success(res) {
+        const payload = safeParseJson(res && res.data)
+        if (res.statusCode >= 200 && res.statusCode < 300) {
+          if (!payload || !payload.resourceId) {
+            reject(new Error('图片上传成功但未返回资源标识'))
+            return
+          }
+          resolve(payload)
+          return
+        }
+        reject(new Error(pickMessage(payload) || `HTTP ${res.statusCode}`))
+      },
+      fail(err) {
+        const message = pickMessage(err) || (err && err.errMsg) || '图片上传失败'
+        uploadConversationImageBase64(conversationId, filePath).then(resolve).catch(fallbackError => {
+          fallbackError.uploadFileError = message
+          reject(fallbackError)
+        })
+      }
+    })
+  }))
+}
+
+function analyzeConversationImage(conversationId, filePath, message, onProgress) {
+  return uploadConversationImage(conversationId, filePath, onProgress).then(uploaded => {
+    const clientMessageId = `image_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`
+    if (onProgress) onProgress({
+      stage: 'analyzing',
+      message: '照片已上传，正在准备分析',
+      resourceId: uploaded.resourceId,
+      clientMessageId
+    })
+    return sendMessage(conversationId, {
+      message: message || DEFAULT_ANALYZE_MESSAGE,
+      clientMessageId,
+      resourceIds: [uploaded.resourceId],
+      analysisResourceIds: [uploaded.resourceId]
+    })
+  })
+}
+
 function analyze(data) {
   return request({
     url: ANALYZE_API_URL,
@@ -404,6 +500,7 @@ module.exports = {
   normalizeImageDataUrl,
   request,
   sendMessage,
+  analyzeConversationImage,
   setStoredConversationId,
   analyze,
   getAnalyzeResult,

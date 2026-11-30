@@ -1,0 +1,64 @@
+<view class="registration-page">
+  <image class="banner" src="{{bannerUrl}}" mode="widthFix"></image>
+
+  <view class="registration-card">
+    <view class="form-title">活动报名</view>
+    <view class="form-tip">请填写报名信息，以下三项均为必填</view>
+
+    <form bindsubmit="submitRegistration">
+      <view class="form-field">
+        <view class="field-label"><text class="required">*</text>姓名</view>
+        <input
+          class="field-input"
+          placeholder-class="field-placeholder"
+          placeholder="请输入姓名"
+          value="{{xinmin}}"
+          data-field="xinmin"
+          bindinput="handleInput"
+          maxlength="30"
+          disabled="{{isSubmitting || submitted}}"
+        />
+      </view>
+
+      <view class="form-field">
+        <view class="field-label"><text class="required">*</text>手机号</view>
+        <input
+          class="field-input"
+          placeholder-class="field-placeholder"
+          placeholder="请输入11位手机号"
+          type="number"
+          value="{{mobile}}"
+          data-field="mobile"
+          bindinput="handleInput"
+          maxlength="11"
+          disabled="{{isSubmitting || submitted}}"
+        />
+      </view>
+
+      <view class="form-field">
+        <view class="field-label"><text class="required">*</text>到场人数</view>
+        <view class="count-input-wrap">
+          <input
+            class="field-input count-input"
+            placeholder-class="field-placeholder"
+            placeholder="请输入到场人数"
+            type="number"
+            value="{{attendeeCount}}"
+            data-field="attendeeCount"
+            bindinput="handleInput"
+            maxlength="6"
+            disabled="{{isSubmitting || submitted}}"
+          />
+          <text class="count-unit">人</text>
+        </view>
+      </view>
+
+      <button
+        class="submit-button"
+        form-type="submit"
+        loading="{{isSubmitting}}"
+        disabled="{{isSubmitting || submitted}}"
+      >{{submitted ? '报名成功' : (isSubmitting ? '提交中…' : '提交报名')}}</button>
+    </form>
+  </view>
+</view>

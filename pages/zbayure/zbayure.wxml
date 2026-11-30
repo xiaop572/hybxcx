@@ -119,43 +119,43 @@
 
       <view class="prediction-wrap prediction-wrap-{{currentPlayTab}}">
         <view class="prediction-card">
-          <view class="prediction-match-date">9月22日 19:30</view>
+          <view class="prediction-match-date">11月27日 19:00</view>
           <view class="prediction-match">
             <view class="prediction-team">
-              <image class="prediction-team-logo prediction-team-logo-linhai" src="{{match.linhai.logo}}" mode="aspectFit"></image>
-              <text class="prediction-team-name">临海队</text>
+              <image class="prediction-team-logo prediction-team-logo-cangnan" src="{{match.cangnan.logo}}" mode="aspectFit"></image>
+              <text class="prediction-team-name">苍南队</text>
             </view>
             <view class="prediction-vs">
               <image class="prediction-vs-image" src="{{match.vsLogo}}" mode="aspectFit"></image>
               <text class="prediction-mode">{{currentPlayTab === 'support' ? '猜胜负' : '猜比分'}}</text>
             </view>
             <view class="prediction-team">
-              <image class="prediction-team-logo prediction-team-logo-ruian" src="{{match.ruian.logo}}" mode="aspectFit"></image>
-              <text class="prediction-team-name">瑞安队</text>
+              <image class="prediction-team-logo prediction-team-logo-yiwu" src="{{match.yiwu.logo}}" mode="aspectFit"></image>
+              <text class="prediction-team-name">义乌队</text>
             </view>
           </view>
 
           <block wx:if="{{currentPlayTab === 'support'}}">
             <view class="winner-options">
               <view
-                class="winner-option winner-option-left {{selectedWinner === 'linhai' ? 'winner-option-selected' : ''}}"
-                data-winner="linhai"
+                class="winner-option winner-option-left {{selectedWinner === 'cangnan' ? 'winner-option-selected' : ''}}"
+                data-winner="cangnan"
                 bindtap="selectWinner"
               >
                 <image
                   class="winner-option-image"
-                  src="{{selectedWinner === 'linhai' ? winnerOptionAssets.linhaiActive : winnerOptionAssets.linhaiInactive}}"
+                  src="{{selectedWinner === 'cangnan' ? winnerOptionAssets.cangnanActive : winnerOptionAssets.cangnanInactive}}"
                   mode="widthFix"
                 ></image>
               </view>
               <view
-                class="winner-option winner-option-right {{selectedWinner === 'ruian' ? 'winner-option-selected' : ''}}"
-                data-winner="ruian"
+                class="winner-option winner-option-right {{selectedWinner === 'yiwu' ? 'winner-option-selected' : ''}}"
+                data-winner="yiwu"
                 bindtap="selectWinner"
               >
                 <image
                   class="winner-option-image"
-                  src="{{selectedWinner === 'ruian' ? winnerOptionAssets.ruianActive : winnerOptionAssets.ruianInactive}}"
+                  src="{{selectedWinner === 'yiwu' ? winnerOptionAssets.yiwuActive : winnerOptionAssets.yiwuInactive}}"
                   mode="widthFix"
                 ></image>
               </view>
@@ -163,9 +163,9 @@
           </block>
           <block wx:else>
             <view class="score-options">
-              <input class="score-input score-input-left" type="number" maxlength="3" placeholder="" value="{{scoreGuess.linhai}}" disabled="{{guessLoading || guessSubmitted || guessExpired}}" data-team="linhai" bindinput="onScoreInput" />
+            <input class="score-input score-input-left" type="number" maxlength="3" placeholder="" value="{{scoreGuess.cangnan}}" disabled="{{guessLoading || guessSubmitted || guessExpired}}" data-team="cangnan" bindinput="onScoreInput" />
               <view class="score-colon">:</view>
-              <input class="score-input score-input-right" type="number" maxlength="3" placeholder="" value="{{scoreGuess.ruian}}" disabled="{{guessLoading || guessSubmitted || guessExpired}}" data-team="ruian" bindinput="onScoreInput" />
+            <input class="score-input score-input-right" type="number" maxlength="3" placeholder="" value="{{scoreGuess.yiwu}}" disabled="{{guessLoading || guessSubmitted || guessExpired}}" data-team="yiwu" bindinput="onScoreInput" />
             </view>
           </block>
 

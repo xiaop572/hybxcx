@@ -182,6 +182,15 @@ Page({
       return;
     }
 
+    if (Number(this.data.sum) <= Number(this.data.maxmoney)) {
+      wx.showModal({
+        title: '请继续选择项目',
+        content: `所选项目合计必须大于套餐额度（${this.data.maxmoney}元），请继续选择项目后提交。`,
+        showCancel: false
+      });
+      return;
+    }
+
     const tjData = wx.getStorageSync('tjData');
     if (!tjData || Object.keys(tjData).length === 0) {
       wx.showToast({

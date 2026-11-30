@@ -1,9 +1,9 @@
 // subpageC/diagnosis/diagnosis.js
 const util = require('../../utils/util')
 const miniappOpenApi = require('../../utils/miniapp-open-api')
-const {
-  req
-} = require('../../utils/request')
+const { stripFaceLandmarkReferences, isFaceConcernIssue, formatAssistantText } = require('../../utils/face-analysis-text')
+const { renderModelMarkdown } = require('../../utils/model-markdown')
+const { req } = require('../../utils/request')
 
 const DIAGNOSIS_CONVERSATION_KEY = 'miniappDiagnosisConversationId'
 const ENABLE_DIAGNOSIS_HISTORY_RESTORE = true
@@ -22,6 +22,11 @@ const IMAGE_KEYS = [
   'url', 'src', 'source', 'sourceImageBase64', 'originalImageBase64'
 ]
 
+function formatThinkingForDisplay(thinking) {
+  if (!thinking) return thinking
+  return Object.assign({}, thinking, { model: '小慧', content: formatAssistantText(thinking.content) })
+}
+
 function coalesce() {
   for (let i = 0; i < arguments.length; i += 1) {
     const text = String(arguments[i] === undefined || arguments[i] === null ? '' : arguments[i]).trim()
@@ -35,7 +40,7 @@ function normalizeText(value) {
     return ''
   }
   if (typeof value === 'string') {
-    return value.replace(/\r/g, '').trim()
+    return stripFaceLandmarkReferences(value).replace(/\r/g, '').trim()
   }
   if (Array.isArray(value)) {
     return value.map(item => normalizeText(item)).filter(Boolean).join('\n')
@@ -51,6 +56,50 @@ function normalizeText(value) {
 
 function isConversationMissingError(error) {
   return /会话不存在|conversation\s+not\s+found|not\s+found/i.test(String((error && error.message) || error || ''))
+}
+
+// 面诊结果可能出现在会话列表摘要、消息 meta，或详情接口的结果索引中。
+// 统一判断，避免摘要字段缺失时把面诊会话显示成普通聊天。
+function hasFaceDiagnosisPayload(value) {
+  if (!value) return false
+  if (Array.isArray(value)) return value.some(item => hasFaceDiagnosisPayload(item))
+  if (typeof value !== 'object') return false
+  if (value.faceVisionAnalysis && typeof value.faceVisionAnalysis === 'object') return true
+  if (value.faceConsultResult && typeof value.faceConsultResult === 'object') return true
+  if (Array.isArray(value.faceVisionAnalyses) && value.faceVisionAnalyses.length) return true
+  if (Array.isArray(value.faceConsultResults) && value.faceConsultResults.length) return true
+  if (value.type === 'face_consult_result') return true
+  if (value.meta && hasFaceDiagnosisPayload(value.meta)) return true
+  if (Array.isArray(value.messages) && value.messages.some(item => hasFaceDiagnosisPayload(item))) return true
+  if (value._historySnapshot && hasFaceDiagnosisPayload(value._historySnapshot)) return true
+  return false
+}
+
+function getLatestHistoryResult(snapshot, key) {
+  const list = Array.isArray(snapshot && snapshot[key]) ? snapshot[key] : []
+  if (!list.length) return null
+  const item = list[list.length - 1] || {}
+  return item[key === 'faceVisionAnalyses' ? 'faceVisionAnalysis' : 'faceConsultResult'] || null
+}
+
+function mergeHistoryDiagnosisMeta(item, snapshot) {
+  const source = item && typeof item === 'object' ? item : {}
+  const meta = source.meta && typeof source.meta === 'object' ? source.meta : {}
+  const sourceId = String(source.id || source.messageId || '')
+  const visionIndex = Array.isArray(snapshot && snapshot.faceVisionAnalyses) ? snapshot.faceVisionAnalyses : []
+  const consultIndex = Array.isArray(snapshot && snapshot.faceConsultResults) ? snapshot.faceConsultResults : []
+  const consult = source.faceConsultResult || meta.faceConsultResult ||
+    (sourceId && consultIndex.find(entry => String(entry && entry.messageId) === sourceId)?.faceConsultResult)
+  const vision = source.faceVisionAnalysis || meta.faceVisionAnalysis || (consult && consult.faceVisionAnalysis) ||
+    (sourceId && visionIndex.find(entry => String(entry && entry.messageId) === sourceId)?.faceVisionAnalysis)
+  let nextMeta = consult ? Object.assign({}, consult, meta, { faceConsultResult: consult }) : meta
+  if (vision && !nextMeta.faceVisionAnalysis) {
+    nextMeta = Object.assign({}, nextMeta, { faceVisionAnalysis: vision })
+  }
+  if (nextMeta !== meta) {
+    return Object.assign({}, source, { meta: nextMeta, faceVisionAnalysis: vision || source.faceVisionAnalysis || null, faceConsultResult: consult || source.faceConsultResult || null })
+  }
+  return source
 }
 
 function normalizeMessageResponse(result, fallbackConversationId) {
@@ -75,63 +124,9 @@ function normalizeMessageResponse(result, fallbackConversationId) {
   }
 }
 
-function normalizeQwenFaceResponse(result, fallbackConversationId) {
-  const payload = result && result.result && typeof result.result === 'object'
-    ? result.result
-    : result && result.data && typeof result.data === 'object'
-      ? result.data
-      : result || {}
-  const rawIssues = Array.isArray(payload.issues) ? payload.issues : []
-  if (!payload.model && !payload.imageSize && !Array.isArray(payload.issues)) {
-    throw new Error('面部识别接口返回数据格式异常')
-  }
-  const rawOverlay = coalesce(payload.overlayImageBase64)
-  const faceVisionAnalysis = {
-    status: 'completed',
-    provider: 'qwen',
-    model: normalizeText(payload.model),
-    issues: rawIssues.map((item, index) => ({
-      id: normalizeText(item && item.id) || `issue_${index + 1}`,
-      category: normalizeText(item && item.category),
-      title: normalizeText(item && (item.issue || item.title || item.category)) || `面部关注点${index + 1}`,
-      description: normalizeText(item && item.description),
-      severity: normalizeText(item && item.severity),
-      priority: normalizeText(item && item.priority),
-      possibleOptions: Array.isArray(item && item.possibleOptions) ? item.possibleOptions.map(normalizeText).filter(Boolean) : [],
-      box: Array.isArray(item && item.bbox) ? item.bbox : Array.isArray(item && item.box) ? item.box : [],
-      confidence: Number(item && item.confidence || 0)
-    })),
-    caveats: Array.isArray(payload.caveats) ? payload.caveats.map(normalizeText).filter(Boolean) : [],
-    imageSize: payload.imageSize || {},
-    overlayImageBase64: rawOverlay
-      ? (/^data:image\//i.test(rawOverlay) ? rawOverlay : miniappOpenApi.normalizeImageDataUrl(rawOverlay, 'image/jpeg'))
-      : '',
-    overlayImageSize: payload.overlayImageSize || {},
-    usage: payload.usage || {},
-    disclaimer: normalizeText(payload.disclaimer),
-    summary: normalizeText(payload.summary)
-  }
-  const count = faceVisionAnalysis.issues.length
-  const reply = count
-    ? `面部外观识别已完成，发现 ${count} 项可进一步关注的内容。请查看下方识别结果。`
-    : '面部外观识别已完成，暂未识别到明确的外观关注项。'
-  return {
-    conversationId: fallbackConversationId || '',
-    reply,
-    message: reply,
-    meta: { faceVisionAnalysis },
-    faceVisionAnalysis,
-    raw: payload,
-    followups: []
-  }
-}
-
 function buildReplyText(normalized) {
-  const reply = coalesce(normalized && normalized.reply, normalized && normalized.message)
-  const followups = normalized && Array.isArray(normalized.followups) ? normalized.followups : []
-  if (reply && followups.length) {
-    return `${reply}\n\n你还可以继续问：\n${followups.slice(0, 3).map(item => `- ${item}`).join('\n')}`
-  }
+  const reply = stripFaceLandmarkReferences(coalesce(normalized && normalized.reply, normalized && normalized.message))
+  // Recommended questions are rendered separately as links below the report.
   return reply || '本轮分析已完成，但暂未拿到正式回复文本，请稍后再试。'
 }
 
@@ -301,9 +296,12 @@ function buildFaceVisionPreviewCard(source, vision) {
   if (!source || width <= 0 || height <= 0) {
     return null
   }
-  const issues = Array.isArray(analysis.issues) ? analysis.issues : []
+  const issues = Array.isArray(analysis.issues) ? analysis.issues.filter(isFaceConcernIssue) : []
   const boxes = issues.map((issue, index) => {
-    const box = normalizeDetectionBbox(issue && issue.box, width, height)
+    const rawBox = issue && Array.isArray(issue.box) && issue.box.length >= 4
+      ? issue.box
+      : issue && issue.bbox
+    const box = normalizeDetectionBbox(rawBox, width, height)
     if (!box) {
       return null
     }
@@ -314,7 +312,7 @@ function buildFaceVisionPreviewCard(source, vision) {
         `width:${box.width / width * 100}%`,
         `height:${box.height / height * 100}%`
       ].join(';') + ';',
-      label: normalizeText(issue && (issue.title || issue.category)) || `关注点${index + 1}`
+      label: String(index + 1)
     }
   }).filter(Boolean)
   return {
@@ -330,9 +328,9 @@ function buildFaceVisionPreviewCard(source, vision) {
 
 function buildFaceVisionBlocks(vision) {
   const analysis = vision && typeof vision === 'object' ? vision : {}
-  const issues = Array.isArray(analysis.issues) ? analysis.issues : []
+  const issues = Array.isArray(analysis.issues) ? analysis.issues.filter(isFaceConcernIssue) : []
   const blocks = issues.map((issue, index) => ({
-    title: normalizeText(issue && (issue.title || issue.category)) || `面部关注点${index + 1}`,
+      title: normalizeText(issue && (issue.title || issue.issue || issue.category)) || `面部关注点${index + 1}`,
     desc: normalizeText(issue && issue.description) || '请结合专业面诊进一步评估。',
     refs: '',
     consult: Array.isArray(issue && issue.possibleOptions) ? issue.possibleOptions.map(normalizeText).filter(Boolean).join('、') : '',
@@ -360,18 +358,26 @@ function buildFaceVisionBlocks(vision) {
 
 function buildFaceVisionIssueList(vision) {
   const analysis = vision && typeof vision === 'object' ? vision : {}
-  const issues = Array.isArray(analysis.issues) ? analysis.issues : []
+  const issues = Array.isArray(analysis.issues) ? analysis.issues.filter(isFaceConcernIssue) : []
   return issues.map((issue, index) => {
     const confidence = issue && issue.confidence !== undefined && issue.confidence !== null && issue.confidence !== ''
       ? Number(issue.confidence)
       : NaN
     return {
       index: index + 1,
+      showTitle: !(issue && issue.status === 'normal'),
+      statusText: issue && issue.status === 'concern' ? '需关注'
+        : issue && issue.status === 'normal' ? '未见明显问题'
+          : issue && issue.status === 'uncertain' ? '待确认' : '',
+      hasBox: !!normalizeDetectionBbox(issue && (Array.isArray(issue.box) && issue.box.length >= 4 ? issue.box : issue.bbox),
+        Number(analysis.imageSize && analysis.imageSize.width || 0), Number(analysis.imageSize && analysis.imageSize.height || 0)),
       category: normalizeText(issue && issue.category),
       title: normalizeText(issue && (issue.title || issue.issue || issue.category)) || `面部关注点${index + 1}`,
       description: normalizeText(issue && issue.description) || '请结合专业面诊进一步评估。',
       severity: normalizeText(issue && issue.severity),
       priority: normalizeText(issue && issue.priority),
+      solutions: Array.isArray(issue && issue.possibleOptions)
+        ? issue.possibleOptions.map(normalizeText).filter(Boolean) : [],
       possibleOptionsText: Array.isArray(issue && issue.possibleOptions)
         ? issue.possibleOptions.map(normalizeText).filter(Boolean).join('、')
         : '',
@@ -926,23 +932,72 @@ function buildQuickQuestionsFromMeta(meta, normalized) {
     : Array.isArray(meta && meta.followupQuestions)
       ? meta.followupQuestions
       : []
-  const backendQuestions = list.map(item => normalizeText(item)).filter(Boolean)
+  const backendQuestions = list.map(item => normalizeText(item)).filter(item => item && !/痣|\b(?:moles?|nevus|nevi)\b/i.test(item))
   if (backendQuestions.length) {
     return backendQuestions.slice(0, 3)
   }
   const questions = []
-  const hasMole = hasMoleDetection(meta)
   const hasAppearance = !!(meta && (meta.face || meta.appearance || meta.faceVisionAnalysis)) || !!(normalized && normalized.faceVisionAnalysis)
-  if (hasMole) {
-    questions.push('这颗痣需要重点关注什么？')
-  } else {
-    questions.push('没有识别到痣说明什么？')
-  }
   if (hasAppearance) {
     questions.push('我的面部重点改善方向是什么？')
   }
   questions.push('日常护理应该先做哪几件事？')
   return questions.slice(0, 3)
+}
+
+function buildMobileAnalysisVisual(sourceImage, vision) {
+  if (!vision || typeof vision !== 'object') return null
+  const hasHiddenIssues = (vision.issues || []).some(item => !isFaceConcernIssue(item))
+  const overlay = sourceImage && hasHiddenIssues ? '' : wrapImage(vision.overlayImageBase64)
+  let previewCard = buildFaceVisionPreviewCard(sourceImage, vision)
+  // 横向合成图只把左侧照片放入手机画面，问题名称由下面的原生文字展示。
+  if (overlay) {
+    const size = vision.imageSize || {}
+    const overlaySize = vision.overlayImageSize || {}
+    const width = Number(size.width || 0)
+    const height = Number(size.height || 0)
+    const fullWidth = Number(overlaySize.width || 0)
+    const fullHeight = Number(overlaySize.height || 0)
+    if (width > 0 && height > 0 && fullWidth >= width && fullHeight > 0) {
+      previewCard = buildFaceVisionPreviewCard(overlay, vision)
+      previewCard.imageStyle = [
+        `width:${Number((fullWidth / width * 100).toFixed(4))}%`,
+        `height:${Number((fullHeight / height * 100).toFixed(4))}%`,
+        'left:0',
+        'top:0'
+      ].join(';') + ';'
+    } else if (!previewCard) {
+      previewCard = buildPreviewCard(overlay, overlaySize)
+    }
+  }
+  if (!previewCard) return null
+  return {
+    title: '面部分析图',
+    note: buildFaceVisionIssueList(vision).length ? '图中序号对应下方问题和解决方案，点击图片可放大。'
+      : vision.status === 'failed' ? '本次图像识别未完成。' : '本次照片暂未发现有充分图像依据的明显面部问题。',
+    previewCard,
+    previewImage: overlay || sourceImage,
+    issues: buildFaceVisionIssueList(vision),
+    summary: normalizeText(vision.summary),
+    error: vision.status === 'failed' ? normalizeText(vision.error) || '本次图像识别未完成，请重新上传后再试。' : ''
+  }
+}
+
+function selectFollowupVisual(report, question) {
+  if (!report) return null
+  return report.mobileVisual || null
+}
+
+function selectFollowupAttachment(report, question) {
+  const visual = selectFollowupVisual(report, question)
+  if (!visual) return null
+  if (report && report.faceVisionIssueList && report.faceVisionIssueList.length) {
+    return Object.assign({}, visual, {
+      openingSummary: report.openingSummary || report.faceVisionSummary || '',
+      faceVisionIssueList: report.faceVisionIssueList
+    })
+  }
+  return visual
 }
 
 function buildDiagnosisReport(normalized, localImage) {
@@ -956,20 +1011,6 @@ function buildDiagnosisReport(normalized, localImage) {
   const sourceImage = getOriginalFaceImage(meta, localImage)
   const faceVisionOverlayImage = wrapImage(faceVisionAnalysis && faceVisionAnalysis.overlayImageBase64)
   const faceOverview = getRenderedAsset(meta, 'faceOverview', '面部问题图')
-  const moleOverview = getRenderedAsset(meta, 'moleOverview', '痣识别图')
-  const renderedImages = getRenderedImages(meta)
-  const hasMolePayload = !!(
-    moleOverview ||
-    (meta && meta.mole && typeof meta.mole === 'object') ||
-    (Array.isArray(renderedImages.moleFocusCards) && renderedImages.moleFocusCards.length)
-  )
-  const moleSummary = normalizeText(meta && meta.mole && (meta.mole.summary || meta.mole.readingSummary))
-  const moleRecognized = hasMoleDetection(meta)
-  const molePreviewImage = (hasMolePayload || sourceImage)
-    ? (moleRecognized
-      ? (sourceImage || moleOverview && moleOverview.image)
-      : (sourceImage || moleOverview && moleOverview.image))
-    : ''
   const overallSections = buildOverallSections(meta, reply)
   const faceVisionPreviewCard = faceVisionOverlayImage
     ? buildPreviewCard(faceVisionOverlayImage, faceVisionAnalysis.overlayImageSize)
@@ -977,11 +1018,14 @@ function buildDiagnosisReport(normalized, localImage) {
   const facePreviewCard = faceVisionPreviewCard || (faceOverview ? buildPreviewCard(faceOverview.image, faceOverview.raw) : null)
   const faceVisionBlocks = buildFaceVisionBlocks(faceVisionAnalysis)
   const faceVisionIssueList = buildFaceVisionIssueList(faceVisionAnalysis)
+  const noFaceProblems = !!faceVisionAnalysis && faceVisionAnalysis.status === 'completed' && !faceVisionIssueList.length
   const faceVisionCaveats = Array.isArray(faceVisionAnalysis && faceVisionAnalysis.caveats)
     ? faceVisionAnalysis.caveats.map(normalizeText).filter(Boolean)
     : []
   const faceVisionDisclaimer = normalizeText(faceVisionAnalysis && faceVisionAnalysis.disclaimer)
-  const faceVisionSummary = normalizeText(faceVisionAnalysis && faceVisionAnalysis.summary)
+  const faceVisionSummary = normalizeText(faceVisionAnalysis && faceVisionAnalysis.summary) ||
+    normalizeText(meta.faceConsultResult && meta.faceConsultResult.summary) || normalizeText(meta.summary)
+  const mobileVisual = buildMobileAnalysisVisual(sourceImage, faceVisionAnalysis)
   const imageEchoList = []
 
   if (faceVisionOverlayImage) {
@@ -1046,28 +1090,6 @@ function buildDiagnosisReport(normalized, localImage) {
       ]
     })
   }
-  if (molePreviewImage) {
-    const molePreviewCard = moleRecognized ? buildMoleOverviewPreviewCard(meta, molePreviewImage, moleOverview) : null
-    const moleFocusCards = buildMoleFocusCards(meta, molePreviewImage, moleOverview)
-    const moleBlocks = attachFocusCardsToLastBlock(
-      buildMoleBlocks(meta, moleRecognized, moleFocusCards.length, moleSummary || (moleOverview && moleOverview.desc)),
-      moleFocusCards
-    )
-    visualDetailSections.push({
-      key: 'mole',
-      eyebrow: 'MOLE',
-      title: '痣识别图',
-      modalTitle: '痣识别说明与局部命中图',
-      modalIntro: '这里展示痣识别摘要与局部命中图，便于继续观察边界、颜色和周边皮肤状态。',
-      src: molePreviewImage,
-      previewCard: molePreviewCard,
-      note: moleRecognized
-        ? ((moleOverview && moleOverview.desc) || moleSummary || '已识别到痣目标，可继续查看局部命中区域。')
-        : (moleSummary || (moleOverview && moleOverview.desc) || '未识别到痣目标，当前显示原图，方便继续观察整体皮肤状态。'),
-      focusCards: moleFocusCards,
-      blocks: moleBlocks
-    })
-  }
   if (faceOverview || faceVisionAnalysis || sourceImage) {
     const appearanceBlocks = faceVisionBlocks.length
       ? faceVisionBlocks
@@ -1094,56 +1116,26 @@ function buildDiagnosisReport(normalized, localImage) {
   ) || reply
 
   return {
-    title: '医美智能体',
+    title: '面部美学智能体',
     subtitle: '整体分析、视觉关注框和后续追问都会沿用当前图片结果展示。',
     overallIntro,
-    overallSections,
+    overallSections: noFaceProblems ? [] : overallSections,
     imageEchoList,
     imageEchoScrollLeft: 0,
     faceVisionIssueList,
+    noFaceProblems,
     faceVisionCaveats,
     faceVisionDisclaimer,
     faceVisionSummary,
-    visualDetailSections,
+    openingSummary: noFaceProblems ? '本次照片暂未发现有充分图像依据的明显面部问题，日常保持温和清洁、保湿和防晒即可。'
+      : faceVisionSummary || normalizeText(meta.faceConsultResult && meta.faceConsultResult.summary),
+    mobileVisual,
+    visualDetailSections: noFaceProblems ? [] : visualDetailSections,
     showVisualDrilldown: false,
     activeDetailImageIndex: 0,
     activeEchoCardIndex: imageEchoList.length ? 0 : -1,
     quickQuestions: buildQuickQuestionsFromMeta(meta, normalized)
   }
-}
-
-function getImageMimeType(filePath) {
-  const lower = String(filePath || '').toLowerCase()
-  if (lower.endsWith('.png')) return 'image/png'
-  if (lower.endsWith('.webp')) return 'image/webp'
-  return 'image/jpeg'
-}
-
-function readImageDataUrl(filePath) {
-  return new Promise((resolve, reject) => {
-    const fileSystem = wx.getFileSystemManager()
-    const readFile = () => fileSystem.readFile({
-      filePath,
-      encoding: 'base64',
-      success: result => resolve(miniappOpenApi.normalizeImageDataUrl(result.data, getImageMimeType(filePath))),
-      fail: error => reject(new Error(error && error.errMsg || '读取图片失败'))
-    })
-    if (!wx.getFileInfo) {
-      readFile()
-      return
-    }
-    wx.getFileInfo({
-      filePath,
-      success: result => {
-        if (Number(result && result.size || 0) > 15 * 1024 * 1024) {
-          reject(new Error('图片不能超过15MiB，请重新选择'))
-          return
-        }
-        readFile()
-      },
-      fail: readFile
-    })
-  })
 }
 
 function getRestoredMessageTime(item, index) {
@@ -1224,6 +1216,8 @@ function shouldBuildRestoredReport(meta) {
     meta.renderedImages ||
     meta.face ||
     meta.faceVisionAnalysis ||
+    meta.faceConsultResult ||
+    meta.type === 'face_consult_result' ||
     meta.appearance ||
     meta.mole ||
     meta.overallSummary ||
@@ -1284,8 +1278,8 @@ Page({
     messageList: [], // 消息列表
     showWelcome: true, // 是否显示欢迎页
     isAiTyping: false, // AI是否正在输入
+    hasDiagnosisProgress: false,
     isFirstImageUpload: true, // 是否是第一次上传图片
-    showGiftModal: false, // 是否显示见面礼弹窗
     showRealNameModal: false, // 是否显示实名弹窗
     realName: '', // 实名姓名
     realPhone: '', // 实名手机号
@@ -1303,9 +1297,271 @@ Page({
   },
 
   onLoad(options) {
-    // 检查是否实名
+    this._diagnosisDisposed = false;
+    this._diagnosisHidden = false;
     this.checkRealName();
     this.initializeDiagnosisConversation();
+  },
+
+  onShow() {
+    this._diagnosisHidden = false;
+    // 实名提交遇到登录拦截时，request 会跳转到登录页。返回后清理旧的加载层，
+    // 如果登录已成功则自动继续刚才的实名提交，避免页面一直停留在“提交中”。
+    if (this._realNameSubmitWaitingLogin) {
+      const hasToken = !!wx.getStorageSync('token');
+      this._realNameSubmitWaitingLogin = false;
+      wx.hideLoading();
+      if (hasToken && this.data.showRealNameModal) {
+        wx.nextTick(() => {
+          if (!this._diagnosisDisposed && this.data.showRealNameModal) this.submitRealName();
+        });
+      }
+    }
+    const task = this._diagnosisProgress;
+    if (task && task.recovering) task.lastRecoveryReadAt = 0;
+    if (task && (task.resourceId || task.clientMessageId)) this.pollDiagnosisProgress(task);
+  },
+
+  onHide() {
+    this._diagnosisHidden = true;
+    const task = this._diagnosisProgress;
+    if (task) clearTimeout(task.pollTimer);
+  },
+
+  onUnload() {
+    this._diagnosisDisposed = true;
+    clearTimeout(this._focusPreviewSyncTimer);
+    this.stopDiagnosisProgress();
+  },
+
+  isCurrentDiagnosisProgress(task) {
+    return this._diagnosisProgress === task && !this._diagnosisDisposed &&
+      task.generation === (this._conversationGeneration || 0);
+  },
+
+  beginDiagnosisProgress() {
+    this.stopDiagnosisProgress();
+    const task = {
+      index: this.data.messageList.length,
+      startedAt: Date.now(), generation: this._conversationGeneration || 0,
+      revision: -1, resourceId: '', conversationId: '', polling: false
+    };
+    this._diagnosisProgress = task;
+    const lastMessage = this.data.messageList[task.index - 1];
+    const messageTime = Math.max(task.startedAt, (Number(lastMessage && lastMessage.time) || 0) + 1);
+    this.setData({
+      hasDiagnosisProgress: true,
+      messageList: [...this.data.messageList, {
+        type: 'ai', content: '', time: messageTime,
+        progress: { stageLabel: '准备照片', stageMessage: '正在准备本次分析', elapsedText: '已用 0 秒', sections: [], reply: '', followupQuestions: [] }
+      }]
+    });
+    task.clock = setInterval(() => {
+      if (this.isCurrentDiagnosisProgress(task) && !this._diagnosisHidden && !task.reportReady) {
+        this.setData({ [`messageList[${task.index}].progress.elapsedText`]: `已用 ${Math.floor((Date.now() - task.startedAt) / 1000)} 秒` });
+      }
+    }, 1000);
+    return task;
+  },
+
+  stopDiagnosisProgress() {
+    const task = this._diagnosisProgress;
+    if (task) { clearTimeout(task.pollTimer); clearInterval(task.clock); }
+    this._diagnosisProgress = null;
+    if (!this._diagnosisDisposed) this.setData({ hasDiagnosisProgress: false });
+  },
+
+  updateDiagnosisProgress(task, patch) {
+    if (!this.isCurrentDiagnosisProgress(task)) return;
+    const message = this.data.messageList[task.index];
+    if (!message || !message.progress) return;
+    const progress = Object.assign({}, message.progress, patch);
+    ['stageLabel', 'stageMessage', 'connectionNote', 'reply'].forEach(key => {
+      progress[key] = formatAssistantText(progress[key]);
+    });
+    progress.replyHtml = this.formatMessageContent(progress.reply || '');
+    progress.sections = (progress.sections || []).map(section => Object.assign({}, section, {
+      title: formatAssistantText(section.title), content: formatAssistantText(section.content),
+      contentHtml: this.formatMessageContent(section.content || '')
+    }));
+    progress.followupQuestions = (progress.followupQuestions || []).map(formatAssistantText);
+    this.setData({ [`messageList[${task.index}].progress`]: progress });
+  },
+
+  resumeDiagnosisAfterDisconnect(task, error) {
+    const message = String(error && (error.errMsg || error.message) || '');
+    if (!this.isCurrentDiagnosisProgress(task) || !task.submitted || !task.conversationId ||
+        (error && error.statusCode) || !/request:fail|network|net::|timeout|timed out|abort|网络|断网|连接中断/i.test(message)) return false;
+    task.recovering = true;
+    task.recoveryStartedAt = task.recoveryStartedAt || Date.now();
+    task.lastRecoveryReadAt = 0;
+    this.setData({ isAiTyping: true });
+    this.updateDiagnosisProgress(task, {
+      failed: false, stageLabel: '正在恢复分析连接',
+      stageMessage: '连接已断开，正在查询本次处理进度和结果，无需重复提交。',
+      connectionNote: this._diagnosisHidden ? '返回小程序后会自动继续获取结果。' : '正在重新连接，请稍候。'
+    });
+    if (!this._diagnosisHidden) this.pollDiagnosisProgress(task);
+    return true;
+  },
+
+  async completeDiagnosisProgress(normalized, appendReport, task) {
+    if (!this.isCurrentDiagnosisProgress(task) || task.finalizing) return false;
+    task.finalizing = true;
+    try {
+      await this.finishOpenAiReply(normalized, appendReport, task);
+      if (this.isCurrentDiagnosisProgress(task)) this.stopDiagnosisProgress();
+      return true;
+    } finally {
+      task.finalizing = false;
+    }
+  },
+
+  async recoverDiagnosisResult(task, checkCompleted) {
+    if ((!task.recovering && !checkCompleted) || task.finalizing || !miniappOpenApi.getConversation) return false;
+    const now = Date.now();
+    if (task.lastRecoveryReadAt && now - task.lastRecoveryReadAt < 5000) return false;
+    task.lastRecoveryReadAt = now;
+    const snapshot = await miniappOpenApi.getConversation(task.conversationId, { timeout: 15000 });
+    if (!this.isCurrentDiagnosisProgress(task) || this._diagnosisHidden || task.finalizing) return false;
+    const messages = (Array.isArray(snapshot && snapshot.messages) ? snapshot.messages : [])
+      .map(item => mergeHistoryDiagnosisMeta(item, snapshot));
+    const requestId = task.requestId || task.clientMessageId;
+    let result = requestId && messages.find(item => item.role === 'assistant' && item.meta && item.meta.clientMessageId === requestId);
+    const userIndex = requestId ? messages.findIndex(item => item.role === 'user' && item.meta && item.meta.clientMessageId === requestId) : -1;
+    if (!result && userIndex >= 0) {
+      for (let index = userIndex + 1; index < messages.length; index++) {
+        const item = messages[index];
+        if (item.role === 'user') {
+          if (item.meta && item.meta.clientMessageId === requestId) continue;
+          break;
+        }
+        if (item.role === 'assistant') {
+          const meta = item.meta || {};
+          if (meta.clientMessageId && meta.clientMessageId !== requestId) continue;
+          const ids = meta.analysisResourceIds || meta.resourceIds || [];
+          if (task.resourceId && ids.length && ids.indexOf(task.resourceId) < 0) continue;
+          result = item; break;
+        }
+      }
+    }
+    // Older server versions identify completed image reports by this upload's resource ID.
+    if (!result && userIndex < 0 && task.resourceId) {
+      result = messages.find(item => {
+        const meta = item.meta || {};
+        const ids = meta.analysisResourceIds || meta.resourceIds || [];
+        return item.role === 'assistant' && !meta.followupMode && ids.indexOf(task.resourceId) >= 0 && shouldBuildRestoredReport(meta);
+      });
+    }
+    if (!result) return false;
+    const normalized = normalizeMessageResponse(Object.assign({}, result, {
+      reply: getServerMessageText(result), conversationId: task.conversationId
+    }), task.conversationId);
+    return this.completeDiagnosisProgress(normalized,
+      Boolean(task.appendReport && result.connected !== false && shouldBuildRestoredReport(normalized.meta)), task);
+  },
+
+  async pollDiagnosisProgress(task) {
+    clearTimeout(task.pollTimer);
+    if (!this.isCurrentDiagnosisProgress(task) || this._diagnosisHidden || task.polling || (!task.resourceId && !task.clientMessageId)) return;
+    task.polling = true;
+    try {
+      const response = await miniappOpenApi.getConversationWorkflow(task.conversationId);
+      if (!this.isCurrentDiagnosisProgress(task) || this._diagnosisHidden) return;
+      const payload = response && response.workflow && response.workflow.payload;
+      const ids = payload && (payload.analysisResourceIds || payload.resourceIds) || [];
+      const matches = payload && (task.clientMessageId
+        ? payload.clientMessageId === task.clientMessageId : ids.indexOf(task.resourceId) >= 0);
+      if (matches) task.workflowSeen = true;
+      const finished = response && response.workflow && (response.workflow.status === 'idle' || payload && payload.stage === 'done');
+      const checkCompleted = task.submitted && ((task.workflowSeen && finished) || Date.now() - task.startedAt >= 120000);
+      if (await this.recoverDiagnosisResult(task, checkCompleted)) return;
+      if (!this.isCurrentDiagnosisProgress(task) || this._diagnosisHidden || task.finalizing || !matches) return;
+      const preview = payload.preview || {};
+      if (preview.revision === task.revision) return;
+      task.revision = preview.revision;
+      const labels = {
+        prepare: '准备分析', cache_lookup: '检查已有分析', vision_analysis: '观察照片',
+        prompt_routing: '整理分析内容', memory_recall: '回顾相关记录',
+        knowledge_retrieval: '查找参考资料', llm_reply: '生成分析回复',
+        enrichment: '补充摘要和后续建议', save_result: '保存报告', done: '分析完成'
+      };
+      const thinkingStatus = preview.qwenThinking && preview.qwenThinking.status;
+      const visionStageLabel = thinkingStatus === 'completed' ? '整理照片分析'
+        : thinkingStatus === 'answering' ? '生成照片分析结果' : '小慧正在观察照片';
+      this.updateDiagnosisProgress(task, {
+        connectionNote: '',
+        stageLabel: task.clientMessageId ? (thinkingStatus === 'thinking' ? '小慧正在思考追问' : '小慧正在回答追问')
+          : payload.stage === 'vision_analysis' && thinkingStatus ? visionStageLabel : labels[payload.stage] || '正在分析',
+        stageMessage: payload.stageMessage || '',
+        sections: (preview.sections || []).filter(section => section.content && section.key !== 'face_focus_cards' && section.key !== 'mole_detection')
+          .map(section => Object.assign({}, section, { content: stripFaceLandmarkReferences(section.content) })),
+        reply: stripFaceLandmarkReferences(preview.reply || ''), followupQuestions: (preview.followupQuestions || []).filter(question => !/痣|\b(?:moles?|nevus|nevi)\b/i.test(question)).map(stripFaceLandmarkReferences)
+      });
+      if (preview.qwenThinking) {
+        const thinking = formatThinkingForDisplay(preview.qwenThinking);
+        const active = !task.reportReady && thinking.status !== 'failed';
+        const current = this.data.messageList[task.index];
+        const contentChanged = !current.qwenThinking || current.qwenThinking.content !== thinking.content;
+        this.setData({
+          [`messageList[${task.index}].qwenThinking`]: thinking,
+          [`messageList[${task.index}].qwenThinkingHtml`]: this.formatMessageContent(thinking.content),
+          [`messageList[${task.index}].thinkingExpanded`]: task.thinkingTouched ? current.thinkingExpanded : active
+        }, () => {
+          if (contentChanged || !current.thinkingExpanded) this.scrollThinkingToBottom(task.index);
+        });
+      }
+      if (preview.reportMeta && preview.reply) {
+        const normalized = normalizeMessageResponse({
+          reply: preview.reply, conversationId: task.conversationId,
+          meta: Object.assign({}, preview.reportMeta, {
+            followupQuestions: preview.followupQuestions || [],
+            qwenThinking: preview.qwenThinking || preview.reportMeta.qwenThinking
+          })
+        }, task.conversationId);
+        await this.finishOpenAiReply(normalized, Boolean(task.appendReport), task, true);
+      }
+    } catch (error) {
+      this.updateDiagnosisProgress(task, { connectionNote: '进度连接暂时中断，正在重试；分析仍在继续。' });
+    } finally {
+      task.polling = false;
+      if (this.isCurrentDiagnosisProgress(task) && task.recovering && !task.finalizing && !this._diagnosisHidden &&
+          Date.now() - task.recoveryStartedAt > 600000) {
+        this.updateDiagnosisProgress(task, { failed: true, stageLabel: '暂未获取到分析结果',
+          stageMessage: '请检查网络后从历史记录查看本次结果，已返回的内容会保留。', connectionNote: '' });
+        this.setData({ isAiTyping: false });
+        this.stopDiagnosisProgress();
+      }
+      if (this.isCurrentDiagnosisProgress(task) && !this._diagnosisHidden) {
+        task.pollTimer = setTimeout(() => this.pollDiagnosisProgress(task), 1200);
+      }
+    }
+  },
+
+  toggleDiagnosisThinking(event) {
+    const index = Number(event.currentTarget.dataset.index);
+    const message = this.data.messageList[index];
+    if (!message) return;
+    if (this._diagnosisProgress && this._diagnosisProgress.index === index) this._diagnosisProgress.thinkingTouched = true;
+    this.setData({ [`messageList[${index}].thinkingExpanded`]: !message.thinkingExpanded },
+      () => this.scrollThinkingToBottom(index));
+  },
+
+  scrollThinkingToBottom(index) {
+    const message = this.data.messageList[index];
+    if (!message || !message.thinkingExpanded || !message.qwenThinking ||
+        !wx.nextTick || !wx.createSelectorQuery || this._diagnosisDisposed) return;
+    const content = message.qwenThinking.content;
+    wx.nextTick(() => {
+      if (this._diagnosisDisposed) return;
+      wx.createSelectorQuery().select(`#msg-${index} .thinking-scroll-content`).boundingClientRect(rect => {
+        const current = this.data.messageList[index];
+        if (!rect || !current || current.time !== message.time || !current.thinkingExpanded ||
+            !current.qwenThinking || current.qwenThinking.content !== content || this._diagnosisDisposed) return;
+        this.setData({ [`messageList[${index}].thinkingScrollTop`]:
+          Math.max(Math.ceil(rect.height), Number(current.thinkingScrollTop || 0) + 1) });
+      }).exec();
+    });
   },
 
   async initializeDiagnosisConversation() {
@@ -1316,11 +1572,6 @@ Page({
         this.setData({
           conversationId: savedConversationId
         });
-        if (ENABLE_DIAGNOSIS_HISTORY_RESTORE) {
-          this.restoreDiagnosisHistory(savedConversationId, {
-            silent: true
-          });
-        }
         return;
       }
       await this.createDiagnosisConversation();
@@ -1330,18 +1581,26 @@ Page({
   },
 
   async createDiagnosisConversation() {
-    const response = await miniappOpenApi.createConversation({
+    if (this._creatingConversation) return this._creatingConversation
+    const generation = this._conversationGeneration || 0
+    const creation = miniappOpenApi.createConversation({
       title: miniappOpenApi.DEFAULT_CONVERSATION_TITLE
-    });
-    const conversationId = coalesce(
-      response && response.conversationId,
-      response && response.conversation && response.conversation.conversationId
-    );
-    if (!conversationId) {
-      throw new Error('创建会话失败，未返回会话标识');
+    }).then(response => {
+      const conversationId = coalesce(
+        response && response.conversationId,
+        response && response.conversation && response.conversation.conversationId
+      )
+      if (!conversationId) throw new Error('创建会话失败，未返回会话标识')
+      if (generation !== (this._conversationGeneration || 0)) return conversationId
+      this.saveOpenConversationId(conversationId)
+      return conversationId
+    })
+    this._creatingConversation = creation
+    try {
+      return await creation
+    } finally {
+      if (this._creatingConversation === creation) this._creatingConversation = null
     }
-    this.saveOpenConversationId(conversationId);
-    return conversationId;
   },
 
   getOpenConversationId() {
@@ -1415,20 +1674,29 @@ Page({
   },
   // 检查实名状态
   checkRealName() {
-    const realInfo = wx.getStorageSync('realInfo');
+    const realInfo = wx.getStorageSync('realInfo')
     if (!realInfo || !realInfo.realname || !realInfo.mobile) {
-      // 未实名，显示实名弹窗
       this.setData({
         showRealNameModal: true,
-        realName: realInfo?.realname || '',
-        realPhone: realInfo?.mobile || '',
-        privacyAgreed: !!(realInfo?.realname || realInfo?.mobile)
-      });
+        realName: realInfo && realInfo.realname || '',
+        realPhone: realInfo && realInfo.mobile || '',
+        privacyAgreed: !!(realInfo && (realInfo.realname || realInfo.mobile))
+      })
     }
   },
-
   // 选择图片上传
   chooseImage() {
+    if (this.data.isRestoringHistory) {
+      wx.showToast({ title: '正在恢复记录，请稍候', icon: 'none' });
+      return;
+    }
+    if (this.data.isAiTyping) {
+      wx.showToast({
+        title: '图片分析中，请稍候',
+        icon: 'none'
+      });
+      return;
+    }
     const that = this;
     wx.chooseImage({
       count: 1,
@@ -1436,20 +1704,19 @@ Page({
       sourceType: ['album', 'camera'],
       success: (res) => {
         const tempFilePath = res.tempFilePaths[0];
+        if (!tempFilePath) {
+          wx.showToast({ title: '没有获取到所选图片', icon: 'none' });
+          return;
+        }
 
         that.setData({
           imageUrl: tempFilePath,
           imageBase64: ''
         });
-        that.cacheSelectedFaceImage(tempFilePath).then(cachedPath => {
-          if (cachedPath) {
-            that.setData({
-              imageUrl: cachedPath
-            });
-          }
-
-          // 新识别接口接收图片 Data URL，由页面统一读取并提交。
-          that.sendImageMessage(tempFilePath);
+        // 上传只依赖选择器提供的临时文件；缓存单独运行，避免本地读写阻塞网络上传。
+        that.sendImageMessage(tempFilePath);
+        Promise.resolve().then(() => that.cacheSelectedFaceImage(tempFilePath)).catch(err => {
+          console.warn('[diagnosis] cache selected image failed; upload continues:', err);
         });
       }
     });
@@ -1476,34 +1743,58 @@ Page({
   },
 
   async uploadAndAnalyzeImage(filePath) {
+    const task = this.beginDiagnosisProgress();
+    task.appendReport = true;
     try {
       this.setData({
         isAiTyping: true
       });
-      await this.ensureOpenConversationForMessage();
-      const imageDataUrl = await readImageDataUrl(filePath)
-      const response = await miniappOpenApi.analyzeQwenFace(imageDataUrl)
-      const responsePayload = response && response.result && typeof response.result === 'object'
-        ? response.result
-        : response && response.data && typeof response.data === 'object'
-          ? response.data
-          : response || {}
-      const overlayImageBase64 = String(responsePayload.overlayImageBase64 || '')
-      console.log('[zhinengti] 面诊接口成功返回:', Object.assign({}, responsePayload, {
-        overlayImageBase64: overlayImageBase64
-          ? `[Base64 已省略，共 ${overlayImageBase64.length} 个字符]`
-          : ''
-      }))
-      const normalized = normalizeQwenFaceResponse(response, this.getOpenConversationId())
+      const conversationId = await this.ensureOpenConversationForMessage()
+      if (!this.isCurrentDiagnosisProgress(task)) return;
+      task.conversationId = conversationId;
+      if (!conversationId) {
+        throw new Error('会话创建失败，请稍后重试')
+      }
+      // 图片必须先进入开放会话资源，再通过 messages 触发面诊，
+      // 这样视觉识别结果和后续追问都会写入同一份历史记录。
+      const response = await miniappOpenApi.analyzeConversationImage(
+        conversationId,
+        filePath,
+        miniappOpenApi.DEFAULT_ANALYZE_MESSAGE,
+        progress => {
+          this.updateDiagnosisProgress(task, {
+            stageLabel: progress.stage === 'compressing' ? '准备照片' : progress.stage === 'uploading' ? '上传照片' : '准备分析',
+            stageMessage: progress.message
+          });
+          if (progress.resourceId && this.isCurrentDiagnosisProgress(task)) {
+            task.resourceId = progress.resourceId;
+            task.requestId = progress.clientMessageId;
+            task.submitted = true;
+            this.pollDiagnosisProgress(task);
+          }
+        }
+      )
+      if (!this.isCurrentDiagnosisProgress(task)) return;
+      const normalized = normalizeMessageResponse(response, conversationId)
+      if (!normalized.faceVisionAnalysis && response && response.faceConsultResult) {
+        normalized.meta = Object.assign({}, normalized.meta, {
+          faceConsultResult: response.faceConsultResult
+        })
+      }
 
       try {
         util.saveJsonCache('rawApiResponse', response)
       } catch (e) {
         console.warn('[diagnosis] persist rawApiResponse file cache failed:', e);
       }
-      await this.finishOpenAiReply(normalized, true)
+      await this.completeDiagnosisProgress(normalized, true, task)
     } catch (err) {
+      if (!this.isCurrentDiagnosisProgress(task)) return;
+      if (this.resumeDiagnosisAfterDisconnect(task, err)) return;
+      this.updateDiagnosisProgress(task, { failed: true, stageLabel: '本次分析未完成', stageMessage: err.message || '请稍后重试' });
       this.handleOpenAiFail('分析失败，请重试', err);
+    } finally {
+      if (this.isCurrentDiagnosisProgress(task) && !task.recovering && !task.finalizing) this.stopDiagnosisProgress();
     }
   },
 
@@ -1530,12 +1821,64 @@ Page({
   },
 
   restoreDiagnosisHistoryTap() {
-    if (this.data.isRestoringHistory || this.data.isAiTyping) {
-      return;
+    return this.showDiagnosisHistoryPage(1)
+  },
+
+  async showDiagnosisHistoryPage(page) {
+    if (this.data.isRestoringHistory || this.data.isAiTyping || this._listingHistory) return
+    this._listingHistory = true
+    wx.showLoading({ title: '读取历史...', mask: true })
+    let result
+    try {
+      result = await miniappOpenApi.listConversations({ page, pageSize: 4 })
+    } catch (err) {
+      wx.hideLoading()
+      this._listingHistory = false
+      wx.showToast({ title: err.message || '读取历史失败', icon: 'none' })
+      return
     }
-    return this.restoreDiagnosisHistory(this.getOpenConversationId(), {
-      manual: true
-    });
+    const items = Array.isArray(result && result.items) ? result.items : []
+    if (!items.length) {
+      wx.hideLoading()
+      this._listingHistory = false
+      wx.showToast({ title: '暂无历史记录', icon: 'none' })
+      return
+    }
+    // 列表摘要由后端做轻量查询，旧数据或结果仅保存在详情消息时摘要可能为空。
+    // 对没有摘要标记的会话补读详情，确保面诊记录不会被误标为“聊天”。
+    const enrichedItems = await Promise.all(items.map(async item => {
+      if (hasFaceDiagnosisPayload(item)) return item
+      try {
+        const snapshot = await miniappOpenApi.getConversation(item.conversationId, { timeout: 15000 })
+        return Object.assign({}, item, {
+          faceVisionAnalysis: getLatestHistoryResult(snapshot, 'faceVisionAnalyses'),
+          faceConsultResult: getLatestHistoryResult(snapshot, 'faceConsultResults'),
+          _historySnapshot: snapshot
+        })
+      } catch (err) {
+        console.warn('[diagnosis] enrich history item failed:', item && item.conversationId, err)
+        return item
+      }
+    }))
+    wx.hideLoading()
+    this._listingHistory = false
+    const labels = enrichedItems.map(item => {
+      const time = String(item.updatedAt || item.createdAt || '').replace('T', ' ').slice(0, 16)
+      const kind = hasFaceDiagnosisPayload(item) ? '面诊' : '聊天'
+      return `${kind} · ${String(item.title || '未命名会话').slice(0, 12)} ${time}`
+    })
+    const previousIndex = page > 1 ? labels.push('上一页') - 1 : -1
+    const total = Number(result && result.pagination && result.pagination.total || 0)
+    const nextIndex = total > page * 4 ? labels.push('下一页') - 1 : -1
+    wx.showActionSheet({
+      itemList: labels,
+      success: res => {
+        if (res.tapIndex === previousIndex) return this.showDiagnosisHistoryPage(page - 1)
+        if (res.tapIndex === nextIndex) return this.showDiagnosisHistoryPage(page + 1)
+        const item = enrichedItems[res.tapIndex]
+        if (item) this.restoreDiagnosisHistory(item.conversationId, { manual: true })
+      }
+    })
   },
 
   async restoreDiagnosisHistory(conversationId, options) {
@@ -1565,7 +1908,9 @@ Page({
       const snapshot = await miniappOpenApi.getConversation(targetConversationId, {
         timeout: HISTORY_RESTORE_TIMEOUT_MS
       });
-      const serverMessages = Array.isArray(snapshot && snapshot.messages) ? snapshot.messages : [];
+      const serverMessages = Array.isArray(snapshot && snapshot.messages)
+        ? snapshot.messages.map(item => mergeHistoryDiagnosisMeta(item, snapshot))
+        : [];
       if (!serverMessages.length) {
         this.setData({
           isRestoringHistory: false,
@@ -1589,7 +1934,7 @@ Page({
           ? `正在整理最近${restorableMessages.length}条历史记录...`
           : '正在整理历史记录...'
       });
-      const restored = await this.buildRestoredMessageList(restorableMessages, nextConversationId, latestHistoryImage);
+      const restored = await this.buildRestoredMessageList(restorableMessages, nextConversationId, latestHistoryImage, snapshot);
       const latestImage = restored.latestImage || this.data.cachedFaceImagePath || this.data.imageUrl || '';
       this.saveOpenConversationId(nextConversationId);
       if (latestImage) {
@@ -1634,17 +1979,19 @@ Page({
     }
   },
 
-  async buildRestoredMessageList(serverMessages, conversationId, historyImage) {
+  async buildRestoredMessageList(serverMessages, conversationId, historyImage, historySnapshot) {
     const messageList = [];
     let latestImage = historyImage || this.data.cachedFaceImagePath || this.data.imageUrl || wx.getStorageSync('faceImagePath') || '';
     latestImage = await resolveBase64Image(latestImage);
     let hasImageHistory = false;
-    const latestReportIndex = findLatestReportMessageIndex(serverMessages);
+    const mergedServerMessages = serverMessages.map(item => mergeHistoryDiagnosisMeta(item || {}, historySnapshot));
+    const latestReportIndex = findLatestReportMessageIndex(mergedServerMessages);
+    let latestDiagnosisReport = null;
 
     for (let index = 0; index < serverMessages.length; index += 1) {
-      const item = serverMessages[index] || {};
+      const item = mergedServerMessages[index];
       const role = item.role === 'assistant' ? 'assistant' : 'user';
-      const rawText = getServerMessageText(item);
+      const rawText = role === 'assistant' ? formatAssistantText(getServerMessageText(item)) : getServerMessageText(item);
       const baseTime = getRestoredMessageTime(item, index);
 
       if (role === 'user') {
@@ -1654,6 +2001,7 @@ Page({
         const isDefaultAnalyzeText = normalizeText(displayText) === normalizeText(miniappOpenApi.DEFAULT_ANALYZE_MESSAGE);
 
         if (firstImage) {
+          latestDiagnosisReport = null;
           latestImage = await resolveBase64Image(firstImage.src);
           hasImageHistory = true;
           messageList.push({
@@ -1714,24 +2062,36 @@ Page({
             : []
       };
       const content = rawText || buildReplyText(normalized);
-      let report = index === latestReportIndex && shouldBuildRestoredReport(meta)
-        ? buildDiagnosisReport(normalized, latestImage)
+      if (shouldBuildRestoredReport(nextMeta)) {
+        latestDiagnosisReport = buildDiagnosisReport(normalized, latestImage);
+      }
+      let report = index === latestReportIndex && shouldBuildRestoredReport(nextMeta)
+        ? latestDiagnosisReport : null;
+      let analysisAttachment = !nextMeta.followupMode && !shouldBuildRestoredReport(nextMeta) && latestDiagnosisReport
+        ? selectFollowupVisual(latestDiagnosisReport, messageList.length ? messageList[messageList.length - 1].content : '')
         : null;
 
       if (report) {
         report = await hydrateBase64Images(report);
         hasImageHistory = true;
       }
+      if (analysisAttachment) analysisAttachment = await hydrateBase64Images(analysisAttachment);
 
       messageList.push({
         type: 'ai',
         content,
+        replyHtml: this.formatMessageContent(content),
+        detailReplyLines: this.splitDetailedReplyLines(content),
         hasGiftLink: false,
+        qwenThinking: formatThinkingForDisplay(nextMeta.qwenThinking) || null,
+        qwenThinkingHtml: this.formatMessageContent(nextMeta.qwenThinking && nextMeta.qwenThinking.content || ''),
+        thinkingExpanded: false,
         messageParts: [{
           type: 'text',
           content: this.formatMessageContent(content)
         }],
         report,
+        analysisAttachment,
         time: baseTime + messageList.length
       });
     }
@@ -1750,7 +2110,7 @@ Page({
 
     wx.showModal({
       title: '开启新对话',
-      content: '会清空当前历史上下文，并回到上传照片页。',
+      content: '将开始新的对话，已有聊天和面诊结果仍可在历史记录中查看。',
       confirmText: '新对话',
       cancelText: '取消',
       success: res => {
@@ -1762,73 +2122,110 @@ Page({
   },
 
   async resetOpenDiagnosisConversation() {
-    const conversationId = this.getOpenConversationId();
-    if (conversationId) {
-      wx.showLoading({
-        title: '处理中...',
-        mask: true
-      });
-    }
-
+    this.stopDiagnosisProgress();
+    // 开启新会话只切换本地会话，不能调用 context/clear 删除旧历史。
+    this._conversationGeneration = (this._conversationGeneration || 0) + 1
+    this._creatingConversation = null
+    this.saveOpenConversationId('');
+    miniappOpenApi.clearStoredConversationId();
+    wx.removeStorageSync('faceImagePath');
+    wx.removeStorageSync('faceBase64');
+    wx.removeStorageSync('miniappAnalyzeResponse');
     try {
-      if (conversationId) {
-        await miniappOpenApi.clearConversationContext(conversationId);
-      }
-    } catch (err) {
-      console.warn('[diagnosis] clear conversation context failed:', err);
-    } finally {
-      if (conversationId) {
-        wx.hideLoading();
-      }
-      this.saveOpenConversationId('');
-      miniappOpenApi.clearStoredConversationId();
-      wx.removeStorageSync('faceImagePath');
-      wx.removeStorageSync('faceBase64');
-      wx.removeStorageSync('miniappAnalyzeResponse');
-      try {
-        util.clearJsonCache('rawApiResponse');
-      } catch (e) {}
-      this.setData({
-        imageUrl: '',
-        imageBase64: '',
-        message: '',
-        messageList: [],
-        showWelcome: true,
-        isAiTyping: false,
-        isFirstImageUpload: true,
-        isRestoringHistory: false,
-        historyStatusText: '',
-        cachedFaceImagePath: '',
-        showDetailModal: false,
-        currentDetail: null,
-        showFocusPreview: false,
-        focusPreviewCard: null
-      });
-      wx.showToast({
-        title: '已开启新对话',
-        icon: 'success'
-      });
-    }
+      util.clearJsonCache('rawApiResponse');
+    } catch (e) {}
+    this.setData({
+      imageUrl: '',
+      imageBase64: '',
+      message: '',
+      messageList: [],
+      showWelcome: true,
+      isAiTyping: false,
+      isFirstImageUpload: true,
+      isRestoringHistory: false,
+      historyStatusText: '',
+      cachedFaceImagePath: '',
+      showDetailModal: false,
+      currentDetail: null,
+      showFocusPreview: false,
+      focusPreviewCard: null
+    });
+    wx.showToast({
+      title: '已开启新对话',
+      icon: 'success'
+    });
   },
 
-  async finishOpenAiReply(normalized, appendGift) {
+
+  async finishOpenAiReply(normalized, appendGift, progressTask, pendingEnrichment) {
     let reply = buildReplyText(normalized);
     const reportImage = this.data.cachedFaceImagePath || this.data.imageUrl;
-    let report = appendGift ? buildDiagnosisReport(normalized, reportImage) : null;
-    if (appendGift && this.data.isFirstImageUpload) {
-      reply += '\n#点击领取【光子嫩肤】邂逅光感美肌';
+    let diagnosis = normalized;
+    if (appendGift && !shouldBuildRestoredReport(diagnosis && diagnosis.meta)) {
+      diagnosis = await this.restoreDiagnosisResponseMeta(diagnosis);
     }
+    if (progressTask && !this.isCurrentDiagnosisProgress(progressTask)) return;
+    let report = appendGift ? buildDiagnosisReport(diagnosis, reportImage) : null;
     if (normalized && normalized.conversationId) {
       this.saveOpenConversationId(normalized.conversationId);
     }
     if (report) {
       report = await hydrateBase64Images(report);
+      if (pendingEnrichment) report.quickQuestions = (diagnosis.meta.followupQuestions || []).map(formatAssistantText);
     }
-    this.addAiMessage(reply, report);
+    if (progressTask) {
+      if (!this.isCurrentDiagnosisProgress(progressTask)) return;
+      if (pendingEnrichment && progressTask.finalizing) return;
+      const previous = this.data.messageList[progressTask.index] || {};
+      progressTask.reportReady = true;
+      clearInterval(progressTask.clock);
+      this.setData({
+        [`messageList[${progressTask.index}]`]: {
+          type: 'ai', content: reply, report, time: previous.time || Date.now(),
+          replyHtml: this.formatMessageContent(reply),
+          detailReplyLines: this.splitDetailedReplyLines(reply),
+          messageParts: [{ type: 'text', content: this.formatMessageContent(reply) }],
+          qwenThinking: formatThinkingForDisplay(diagnosis.meta && diagnosis.meta.qwenThinking || previous.qwenThinking),
+          qwenThinkingHtml: this.formatMessageContent((diagnosis.meta && diagnosis.meta.qwenThinking || previous.qwenThinking || {}).content || ''),
+          thinkingScrollTop: previous.thinkingScrollTop || 0,
+          thinkingExpanded: progressTask.thinkingTouched ? Boolean(previous.thinkingExpanded) : false,
+          reportPending: Boolean(pendingEnrichment)
+        },
+        isAiTyping: Boolean(pendingEnrichment)
+      });
+    } else {
+      this.addAiMessage(reply, report);
+    }
     if (appendGift) {
       this.setData({
         isFirstImageUpload: false
       });
+    }
+  },
+
+  async restoreDiagnosisResponseMeta(normalized) {
+    const conversationId = normalized && normalized.conversationId;
+    if (!conversationId || !miniappOpenApi.getConversation) return normalized;
+    try {
+      const snapshot = await miniappOpenApi.getConversation(conversationId, { timeout: 15000 });
+      const messages = Array.isArray(snapshot && snapshot.messages) ? snapshot.messages : [];
+      const responseId = String(normalized.raw && normalized.raw.messageId || '');
+      let message = responseId ? messages.find(item => String(item.id || item.messageId || '') === responseId) : null;
+      if (!message) {
+        const index = findLatestReportMessageIndex(messages.map(item => mergeHistoryDiagnosisMeta(item, snapshot)));
+        if (index >= 0) message = messages[index];
+      }
+      if (!message) return normalized;
+      const enriched = mergeHistoryDiagnosisMeta(message, snapshot);
+      if (!shouldBuildRestoredReport(enriched.meta)) return normalized;
+      return Object.assign({}, normalized, {
+        meta: enriched.meta,
+        faceVisionAnalysis: enriched.faceVisionAnalysis || enriched.meta.faceVisionAnalysis,
+        raw: Object.assign({}, normalized.raw, enriched)
+      });
+    } catch (error) {
+      console.warn('[diagnosis] restore live analysis report failed:', error);
+      return normalized;
     }
   },
 
@@ -1838,7 +2235,7 @@ Page({
       isAiTyping: false
     });
     wx.showToast({
-      title: err && err.message ? err.message.slice(0, 18) : title,
+      title: err && err.message ? formatAssistantText(err.message).slice(0, 18) : formatAssistantText(title),
       icon: 'none'
     });
   },
@@ -1908,6 +2305,21 @@ Page({
       current: url,
       urls: [url]
     });
+  },
+
+  previewMobileAnalysis(e) {
+    const index = Number(e.currentTarget.dataset.msgIndex || 0);
+    const message = (this.data.messageList || [])[index] || {};
+    const visual = e.currentTarget.dataset.attachment
+      ? message.analysisAttachment : message.report &&
+        (e.currentTarget.dataset.visualKind === 'mole' ? message.report.moleVisual : message.report.mobileVisual);
+    if (!visual || !visual.previewCard) return;
+    // 用页面内预览保留清晰的原生序号，避免把长问题名称挤在图像上。
+    this.openFocusPreview(Object.assign({}, visual.previewCard, {
+        title: visual.title,
+        issueLegend: visual.issues || [],
+        summary: ''
+      }));
   },
 
   getReportImageEchoScrollLeft(index) {
@@ -2062,13 +2474,10 @@ Page({
     if (!card || !card.source) {
       return;
     }
-    this.setData({
-      showFocusPreview: true,
-      focusPreviewCard: Object.assign({}, card, {
+    this.openFocusPreview(Object.assign({}, card, {
         title: card.title || detail.modalTitle || detail.title || '',
         summary: card.summary || detail.note || detail.modalIntro || ''
-      })
-    });
+      }));
   },
 
   previewDetailFocusCard(e) {
@@ -2078,10 +2487,7 @@ Page({
     if (!card) {
       return;
     }
-    this.setData({
-      showFocusPreview: true,
-      focusPreviewCard: card
-    });
+    this.openFocusPreview(card);
   },
 
   previewDetailBlockFocusCard(e) {
@@ -2094,13 +2500,104 @@ Page({
     if (!card) {
       return;
     }
+    this.openFocusPreview(card);
+  },
+
+  openFocusPreview(card) {
+    const sys = wx.getSystemInfoSync ? wx.getSystemInfoSync() : {};
+    const viewportWidth = Number(sys.windowWidth || 375) * 594 / 750;
+    // Crop cards can have a different aspect ratio from the original image.
+    const ratioMatch = /padding-top:([\d.]+)%/.exec(card.frameStyle || '');
+    const ratio = ratioMatch ? Number(ratioMatch[1]) / 100
+      : Number(card.height || 1) / Number(card.width || 1);
+    const height = Math.min(viewportWidth * ratio, Number(sys.windowHeight || 667) * 0.48);
+    const width = height / ratio;
+    clearTimeout(this._focusPreviewSyncTimer);
+    this._focusPreviewTouchActive = false;
+    this._focusPreviewTransform = { scale: 1, x: (viewportWidth - width) / 2, y: 0 };
     this.setData({
       showFocusPreview: true,
-      focusPreviewCard: card
+      focusPreviewCard: card,
+      focusPreviewViewportStyle: `width:${viewportWidth}px;height:${height}px;`,
+      focusPreviewImageStyle: `width:${width}px;height:${height}px;`,
+      focusPreviewBaseX: (viewportWidth - width) / 2,
+      focusPreviewX: (viewportWidth - width) / 2,
+      focusPreviewY: 0,
+      focusPreviewScale: 1,
+      focusPreviewZoomPercent: 100
+    });
+  },
+
+  handleFocusPreviewScale(e) {
+    const scale = Number(e.detail.scale);
+    if (!this.data.showFocusPreview || !Number.isFinite(scale)) return;
+    this._focusPreviewTransform = Object.assign({}, this._focusPreviewTransform, { scale });
+    this.rememberFocusPreviewPosition(e.detail);
+    const percent = Math.round(scale * 100);
+    if (percent !== this.data.focusPreviewZoomPercent) this.setData({ focusPreviewZoomPercent: percent });
+    this.scheduleFocusPreviewSync();
+  },
+
+  handleFocusPreviewMove(e) {
+    if (!this.data.showFocusPreview) return;
+    this.rememberFocusPreviewPosition(e.detail);
+    this.scheduleFocusPreviewSync();
+  },
+
+  rememberFocusPreviewPosition(detail) {
+    const { x, y } = detail;
+    if (Number.isFinite(x) && Number.isFinite(y)) {
+      this._focusPreviewTransform = Object.assign({}, this._focusPreviewTransform, { x, y });
+    }
+  },
+
+  startFocusPreviewGesture() {
+    this._focusPreviewTouchActive = true;
+    clearTimeout(this._focusPreviewSyncTimer);
+  },
+
+  endFocusPreviewGesture(e) {
+    this._focusPreviewTouchActive = Boolean(e.touches && e.touches.length);
+    this.scheduleFocusPreviewSync();
+  },
+
+  scheduleFocusPreviewSync() {
+    clearTimeout(this._focusPreviewSyncTimer);
+    if (this._focusPreviewTouchActive || !this.data.showFocusPreview) return;
+    const transform = this._focusPreviewTransform;
+    if (!transform || (transform.scale === this.data.focusPreviewScale &&
+        transform.x === this.data.focusPreviewX && transform.y === this.data.focusPreviewY)) return;
+    // Never feed native scale/move events straight back into the active gesture.
+    // Wait for touch end and any final boundary adjustment to settle first.
+    this._focusPreviewSyncTimer = setTimeout(() => {
+      if (this._focusPreviewTouchActive || !this.data.showFocusPreview || this._diagnosisDisposed ||
+          this._focusPreviewTransform !== transform) return;
+      this.setData({ focusPreviewScale: transform.scale, focusPreviewX: transform.x, focusPreviewY: transform.y });
+    }, 100);
+  },
+
+  changeFocusPreviewZoom(e) {
+    clearTimeout(this._focusPreviewSyncTimer);
+    const step = Number(e.currentTarget.dataset.step || 0);
+    const current = this._focusPreviewTransform || {};
+    const scale = Math.max(1, Math.min(4, Number(current.scale || this.data.focusPreviewScale || 1) + step));
+    this._focusPreviewTransform = Object.assign({}, current, { scale });
+    this.setData({ focusPreviewScale: scale, focusPreviewZoomPercent: Math.round(scale * 100) });
+  },
+
+  resetFocusPreviewZoom() {
+    clearTimeout(this._focusPreviewSyncTimer);
+    this._focusPreviewTransform = { scale: 1, x: this.data.focusPreviewBaseX || 0, y: 0 };
+    this.setData({
+      focusPreviewScale: 1, focusPreviewZoomPercent: 100,
+      focusPreviewX: this.data.focusPreviewBaseX || 0, focusPreviewY: 0
     });
   },
 
   closeFocusPreview() {
+    clearTimeout(this._focusPreviewSyncTimer);
+    this._focusPreviewTouchActive = false;
+    this._focusPreviewTransform = null;
     this.setData({
       showFocusPreview: false,
       focusPreviewCard: null
@@ -2119,6 +2616,13 @@ Page({
 
   // 发送消息
   sendMessage() {
+    if (this.data.isAiTyping) {
+      wx.showToast({
+        title: '图片分析中，请稍候',
+        icon: 'none'
+      });
+      return;
+    }
     if (!this.data.message.trim()) {
       wx.showToast({
         title: '请输入消息',
@@ -2140,16 +2644,6 @@ Page({
 
   // 发送文本消息
   sendTextMessage(text) {
-    const openid = wx.getStorageSync('openid');
-
-    if (!openid) {
-      wx.showToast({
-        title: '请先登录',
-        icon: 'none'
-      });
-      return;
-    }
-
     // 添加用户消息到列表
     this.addUserMessage(text);
 
@@ -2160,33 +2654,77 @@ Page({
   },
 
   async sendOpenTextMessage(text) {
+    const task = this.beginDiagnosisProgress();
+    task.clientMessageId = `miniapp_followup_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    this.updateDiagnosisProgress(task, { stageLabel: '准备追问', stageMessage: '正在读取当前照片分析和对话上下文。' });
     try {
       let conversationId = await this.ensureOpenConversationForMessage();
+      if (!this.isCurrentDiagnosisProgress(task)) return;
+      const send = () => {
+        task.conversationId = conversationId;
+        task.submitted = true;
+        this.pollDiagnosisProgress(task);
+        return this.postOpenTextMessage(conversationId, text, task.clientMessageId);
+      };
       let response;
       try {
-        response = await this.postOpenTextMessage(conversationId, text);
+        response = await send();
       } catch (err) {
-        if (!isConversationMissingError(err)) {
-          throw err;
-        }
+        if (!isConversationMissingError(err) || !this.isCurrentDiagnosisProgress(task)) throw err;
         this.saveOpenConversationId('');
         conversationId = await this.ensureOpenConversationForMessage();
-        response = await this.postOpenTextMessage(conversationId, text);
+        if (!this.isCurrentDiagnosisProgress(task)) return;
+        response = await send();
       }
-      const normalized = normalizeMessageResponse(response, conversationId);
-      if (normalized.conversationId) {
-        this.saveOpenConversationId(normalized.conversationId);
-      }
-      this.addAiMessage(buildReplyText(normalized));
+      if (!this.isCurrentDiagnosisProgress(task)) return;
+      await this.completeDiagnosisProgress(normalizeMessageResponse(response, conversationId), false, task);
+      this.scrollToBottom();
     } catch (err) {
+      if (!this.isCurrentDiagnosisProgress(task)) return;
+      if (this.resumeDiagnosisAfterDisconnect(task, err)) return;
+      const current = this.data.messageList[task.index];
+      const thinking = current && current.qwenThinking;
+      await this.finishOpenAiReply({ reply: '本轮回复未完整返回，请重试这个问题。', meta: {
+        qwenThinking: thinking ? Object.assign({}, thinking, { status: 'failed' }) : null
+      } }, false, task);
       this.handleOpenAiFail('发送失败，请重试', err);
+    } finally {
+      if (this.isCurrentDiagnosisProgress(task) && !task.recovering && !task.finalizing) this.stopDiagnosisProgress();
     }
   },
 
-  postOpenTextMessage(conversationId, text) {
+  async resolveFollowupVisual(conversationId, text) {
+    // 会话切换、新上传图片后都不能拿上一次会话的图来回答。
+    const messages = this.data.messageList || [];
+    for (let i = messages.length - 1; i >= 0; i -= 1) {
+      const item = messages[i];
+      if (item.report) return selectFollowupAttachment(item.report, text);
+      if (item.type === 'user' && item.msgType === 'image') return null;
+    }
+    try {
+      const snapshot = await miniappOpenApi.getConversation(conversationId, { timeout: 15000 });
+      const serverMessages = (Array.isArray(snapshot.messages) ? snapshot.messages : [])
+        .map(item => mergeHistoryDiagnosisMeta(item, snapshot));
+      const index = findLatestReportMessageIndex(serverMessages);
+      if (index < 0) return null;
+      if (serverMessages.slice(index + 1).some(item => item.role === 'user' &&
+        buildRestoredUserImages(item, getServerMessageText(item)).some(image => image && image.src))) return null;
+      // 本地缺少报告时从当前会话恢复已有结果，不重新发起图片识别。
+      const diagnosis = normalizeMessageResponse(serverMessages[index], conversationId);
+      diagnosis.meta = serverMessages[index].meta || {};
+      return selectFollowupAttachment(buildDiagnosisReport(diagnosis,
+        findLatestRestoredImageValue(serverMessages) || this.data.cachedFaceImagePath || this.data.imageUrl), text);
+    } catch (error) {
+      console.warn('[diagnosis] restore followup image failed:', error);
+      wx.showToast({ title: '回复已收到，分析图读取失败，请从历史记录重试', icon: 'none' });
+      return null;
+    }
+  },
+
+  postOpenTextMessage(conversationId, text, clientMessageId) {
     return miniappOpenApi.sendMessage(conversationId, {
       message: text,
-      clientMessageId: `miniapp_${Date.now()}`
+      clientMessageId: clientMessageId || `miniapp_${Date.now()}`
     });
   },
 
@@ -2209,7 +2747,8 @@ Page({
   },
 
   // 添加AI消息
-  addAiMessage(content, report = null) {
+  addAiMessage(content, report = null, analysisAttachment = null) {
+    content = formatAssistantText(content);
     // 检查是否包含"点击领取"
     const hasGiftLink = /#点击领取/.test(content);
 
@@ -2257,9 +2796,12 @@ Page({
     const newMessage = {
       type: 'ai',
       content: content,
+      replyHtml: this.formatMessageContent(content),
+      detailReplyLines: this.splitDetailedReplyLines(content),
       hasGiftLink: hasGiftLink,
       messageParts: messageParts,
       report,
+      analysisAttachment,
       time: new Date().getTime()
     };
 
@@ -2279,18 +2821,24 @@ Page({
 
   // 格式化消息内容（处理#标签和换行）
   formatMessageContent(text) {
-    let formatted = text;
-
-    // 处理 # 标签
-    formatted = formatted.replace(
-      /(#[^#\n]+)/g,
-      '<span style="color: #4A90E2; font-weight: 500;">$1</span>'
+    const source = stripFaceLandmarkReferences(text).replace(
+      /(\S)[\t ]+(?=\d{1,2}[.、](?:识别判断|治疗方案|生活建议|预测建议))/g, '$1\n'
     );
+    return renderModelMarkdown(source);
+  },
 
-    // 将换行符转换为 <br/>
-    formatted = formatted.replace(/\n/g, '<br/>');
-
-    return formatted;
+  // 面诊详细回复通常由模型连续返回“1. … 2. …”文本；拆成独立行，避免在手机上连成一段。
+  splitDetailedReplyLines(text) {
+    const source = stripFaceLandmarkReferences(text).replace(/\r\n/g, '\n').trim();
+    if (!source) return [];
+    const lines = [];
+    source.split(/\n+/).forEach(line => {
+      const parts = line.split(/\s+(?=\d{1,2}[.、]\s*)/g)
+        .map(item => item.trim())
+        .filter(Boolean);
+      lines.push(...parts);
+    });
+    return lines;
   },
 
   // 显示AI加载状态
@@ -2325,50 +2873,121 @@ Page({
     });
   },
 
-  showGiftModal() {
-    this.setData({
-      showGiftModal: true
-    });
-  },
-
-  // 隐藏见面礼弹窗
-  hideGiftModal() {
-    this.setData({
-      showGiftModal: false
-    });
-  },
-
-  // 点击见面礼链接
+  // 测试版不提供活动领取。
   handleGiftLinkTap() {
-    // 检查是否已实名
-    const realInfo = wx.getStorageSync('realInfo');
-    if (!realInfo || !realInfo.realname || !realInfo.mobile) {
-      wx.showToast({
-        title: '请先完成实名验证',
-        icon: 'none'
-      });
-      this.setData({
-        showRealNameModal: true
-      });
+    wx.showToast({
+      title: '测试版未开放活动领取',
+      icon: 'none'
+    });
+  },
+
+  handleNameInput(e) {
+    this.setData({ realName: e.detail.value });
+  },
+
+  handlePhoneInput(e) {
+    this.setData({ realPhone: e.detail.value });
+  },
+
+  getRealPhoneNumber(e) {
+    if (!e.detail || !e.detail.iv || !e.detail.encryptedData) return;
+    wx.showLoading({ title: '获取中...', mask: true });
+    req({
+      url: util.baseUrl + '/newapi/api/WechatUser/getwxmobile',
+      method: 'POST',
+      data: {
+        openid: wx.getStorageSync('openid'),
+        encryptedData: e.detail.encryptedData,
+        iv: e.detail.iv,
+        session_key: wx.getStorageSync('sessionKey')
+      },
+      success: res => {
+        wx.hideLoading();
+        const phone = res && res.data && res.data.data !== undefined ? res.data.data : res && res.data;
+        if (phone) this.setData({ realPhone: phone });
+      },
+      fail: err => {
+        wx.hideLoading();
+        console.error('获取手机号失败', err);
+        wx.showToast({ title: '获取失败，请重试', icon: 'none' });
+      }
+    });
+  },
+
+  handleRealNameRequestComplete(res) {
+    const code = res && res.data && res.data.code;
+    if (String(code) === '14007') {
+      this._realNameSubmitWaitingLogin = true;
+      wx.hideLoading();
+    }
+  },
+
+  submitRealName() {
+    const { realName, realPhone } = this.data;
+    if (!realName) {
+      wx.showToast({ title: '请输入姓名', icon: 'none' });
+      return;
+    }
+    if (!realPhone) {
+      wx.showToast({ title: '请输入手机号', icon: 'none' });
+      return;
+    }
+    if (!/^1[3-9]\d{9}$/.test(realPhone)) {
+      wx.showToast({ title: '请输入正确的手机号', icon: 'none' });
       return;
     }
 
-    // 已实名，直接领取礼品
-    this.claimGift(realInfo.mobile);
-    // wx.navigateTo({
-    //   url: '/huodongpage/lfk/lfk?cardid=7',
-    // })
-  },
-
-  // 领取礼品
-  claimGift(phone) {
-    wx.showLoading({
-      title: '领取中...',
-      mask: true
+    const openid = wx.getStorageSync('openid');
+    wx.showLoading({ title: '提交中...', mask: true });
+    req({
+      url: util.baseUrl + '/newapi/api/WechatUser/setmobile',
+      method: 'POST',
+      data: { openid, mobile: realPhone },
+      complete: res => this.handleRealNameRequestComplete(res),
+      success: () => {
+        req({
+          url: util.baseUrl + '/newapi/api/WechatUser/setrealnamecard',
+          method: 'POST',
+          data: { openid, realname: realName, cardno: '' },
+          complete: res => this.handleRealNameRequestComplete(res),
+          success: () => {
+            req({
+              url: util.baseUrl + '/newapi/api/WechatUser/getuserinfo',
+              data: { openid },
+              complete: res => this.handleRealNameRequestComplete(res),
+              success: res => {
+                wx.hideLoading();
+                if (res && res.data && res.data.data) {
+                  wx.setStorageSync('realInfo', Object.assign({}, wx.getStorageSync('realInfo'), res.data.data));
+                } else {
+                  wx.setStorageSync('realInfo', Object.assign({}, wx.getStorageSync('realInfo'), {
+                    realname: realName,
+                    mobile: realPhone
+                  }));
+                }
+                this.setData({ showRealNameModal: false });
+                wx.showToast({ title: '实名成功', icon: 'success' });
+              },
+              fail: err => {
+                wx.hideLoading();
+                console.error('获取用户信息失败', err);
+                wx.showToast({ title: '实名失败，请重试', icon: 'none' });
+              }
+            });
+          },
+          fail: err => {
+            wx.hideLoading();
+            console.error('设置实名信息失败', err);
+            wx.showToast({ title: '实名失败，请重试', icon: 'none' });
+          }
+        });
+      },
+      fail: err => {
+        wx.hideLoading();
+        console.error('设置手机号失败', err);
+        wx.showToast({ title: '实名失败，请重试', icon: 'none' });
+      }
     });
-
-    // 直接调用赠送接口
-    this.giveFreeZheBa(phone);
   },
 
   // 复制消息内容
@@ -2395,282 +3014,6 @@ Page({
           title: '复制失败',
           icon: 'none',
           duration: 1500
-        });
-      }
-    });
-  },
-
-  // 输入姓名
-  handleNameInput(e) {
-    this.setData({
-      realName: e.detail.value
-    });
-  },
-
-  // 输入手机号
-  handlePhoneInput(e) {
-    this.setData({
-      realPhone: e.detail.value
-    });
-  },
-
-  // 隐私协议勾选状态变化
-  onPrivacyChange(e) {
-    const values = e.detail.value;
-    this.setData({
-      privacyAgreed: values.includes('agree')
-    });
-  },
-
-  // 实名弹窗 - 一键获取手机号
-  getRealPhoneNumber(e) {
-    console.log('实名获取手机号回调', e);
-
-    if (e.detail.iv && e.detail.encryptedData) {
-      const openid = wx.getStorageSync('openid');
-
-      wx.showLoading({
-        title: '获取中...',
-        mask: true
-      });
-
-      req({
-        url: util.baseUrl + '/newapi/api/WechatUser/getwxmobile',
-        method: 'POST',
-        data: {
-          openid: openid,
-          encryptedData: e.detail.encryptedData,
-          iv: e.detail.iv,
-          session_key: wx.getStorageSync('sessionKey')
-        },
-        success: (res) => {
-          wx.hideLoading();
-          console.log('获取手机号成功', res);
-
-          this.setData({
-            realPhone: res.data
-          });
-        },
-        fail: (err) => {
-          wx.hideLoading();
-          console.error('获取手机号失败', err);
-          wx.showToast({
-            title: '获取失败，请重试',
-            icon: 'none'
-          });
-        }
-      });
-    } else {
-      console.log('用户取消授权');
-    }
-  },
-
-  // 提交实名信息
-  submitRealName() {
-    const {
-      realName,
-      realPhone,
-      privacyAgreed
-    } = this.data;
-
-    if (!realName) {
-      wx.showToast({
-        title: '请输入姓名',
-        icon: 'none'
-      });
-      return;
-    }
-
-    if (!realPhone) {
-      wx.showToast({
-        title: '请输入手机号',
-        icon: 'none'
-      });
-      return;
-    }
-
-    // 验证手机号格式
-    if (!/^1[3-9]\d{9}$/.test(realPhone)) {
-      wx.showToast({
-        title: '请输入正确的手机号',
-        icon: 'none'
-      });
-      return;
-    }
-
-    const openid = wx.getStorageSync('openid');
-
-
-    // 第一步：设置手机号
-    req({
-      url: util.baseUrl + '/newapi/api/WechatUser/setmobile',
-      method: 'POST',
-      data: {
-        openid: openid,
-        mobile: realPhone
-      },
-      success: () => {
-        // 第二步：设置实名信息
-        req({
-          url: util.baseUrl + '/newapi/api/WechatUser/setrealnamecard',
-          method: 'POST',
-          data: {
-            openid: openid,
-            realname: realName,
-            cardno: '' // 身份证号选填，这里为空
-          },
-          success: () => {
-            // 第三步：获取用户信息并保存
-            req({
-              url: util.baseUrl + '/newapi/api/WechatUser/getuserinfo',
-              data: {
-                openid: openid
-              },
-              success: (res) => {
-
-                if (res.data && res.data.data) {
-                  // 保存实名信息到本地
-                  wx.setStorageSync('realInfo', {
-                    ...wx.getStorageSync('realInfo'),
-                    ...res.data.data
-                  });
-                }
-
-                // 关闭弹窗
-                this.setData({
-                  showRealNameModal: false
-                });
-
-                wx.showToast({
-                  title: '实名成功',
-                  icon: 'success'
-                });
-              },
-              fail: (err) => {
-                console.error('获取用户信息失败', err);
-                wx.showToast({
-                  title: '实名失败，请重试',
-                  icon: 'none'
-                });
-              }
-            });
-          },
-          fail: (err) => {
-            wx.hideLoading();
-            console.error('设置实名信息失败', err);
-            wx.showToast({
-              title: '实名失败，请重试',
-              icon: 'none'
-            });
-          }
-        });
-      },
-      fail: (err) => {
-        wx.hideLoading();
-        console.error('设置手机号失败', err);
-        wx.showToast({
-          title: '实名失败，请重试',
-          icon: 'none'
-        });
-      }
-    });
-  },
-
-  // 获取手机号（领取见面礼用）
-  getPhoneNumber(e) {
-    console.log('获取手机号回调', e);
-
-    if (e.detail.iv && e.detail.encryptedData) {
-      wx.showLoading({
-        title: '处理中...',
-        mask: true
-      });
-
-      // 第一步：解密手机号
-      req({
-        url: util.baseUrl + '/aiapi/api/WechatUser/getwxmobile',
-        method: 'POST',
-        data: {
-          openid: wx.getStorageSync('openid'),
-          iv: e.detail.iv,
-          encryptedData: e.detail.encryptedData,
-          session_key: wx.getStorageSync('sessionKey')
-        },
-        success: (res) => {
-          console.log('解密手机号成功', res.data);
-
-          if (res.data && res.data.data) {
-            // 第二步：调用赠送接口
-            this.giveFreeZheBa(res.data.data);
-          } else {
-            wx.hideLoading();
-            wx.showToast({
-              title: '获取手机号失败',
-              icon: 'none'
-            });
-          }
-        },
-        fail: (err) => {
-          console.error('解密手机号失败', err);
-          wx.hideLoading();
-          wx.showToast({
-            title: '获取手机号失败',
-            icon: 'none'
-          });
-        }
-      });
-    } else {
-      // 用户拒绝授权
-      console.log('用户拒绝授权手机号');
-    }
-  },
-
-  // 调用赠送折扣接口
-  giveFreeZheBa(phone) {
-    const openid = wx.getStorageSync('openid');
-
-    req({
-      url: util.baseUrl + '/newapi/api/card/givefreezheba',
-      method: 'POST',
-      data: {
-        openid: openid,
-        phone: phone,
-        money: 0,
-        shareopenid: '',
-        xinmin: ''
-      },
-      success: (res) => {
-        console.log('赠送成功', res);
-        wx.hideLoading();
-
-        if (res.data && res.data.status) {
-          // 成功
-          wx.showModal({
-            title: '领取成功',
-            content: res.data.data || '恭喜您成功领取见面礼！',
-            showCancel: false,
-            complete: () => {
-              // 跳转到我的卡券页面
-              wx.navigateTo({
-                url: '/subpackages/mycard/mycard'
-              });
-            }
-          });
-        } else {
-          // 失败
-          wx.showModal({
-            title: '提示',
-            content: res.data.msg || res.data.data || '领取失败，请稍后重试',
-            showCancel: false
-          });
-        }
-      },
-      fail: (err) => {
-        console.error('赠送失败', err);
-        wx.hideLoading();
-        wx.showToast({
-          title: '领取失败，请重试',
-          icon: 'none'
         });
       }
     });
