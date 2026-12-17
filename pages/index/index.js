@@ -5,6 +5,9 @@ const util = require('../../utils/util');
 const {
   req
 } = require("../../utils/request");
+const yearEndPopupAsset = util.externalUrl + '/mshd2027-home-popup';
+const yearEndCampaignEnd = Date.parse('2027-01-01T00:00:00+08:00');
+let yearEndPopupShown = false;
 Page({
   data: {
     articleList: [],
@@ -23,7 +26,33 @@ Page({
     ymrblist:[],
     tjrblist:[],
     ckrblist:[],
-    showCard:false
+    showCard:false,
+    loadYearEndPopup: false,
+    showYearEndPopup: false,
+    yearEndPopupPoster: yearEndPopupAsset + '.png',
+    yearEndPopupButton: yearEndPopupAsset + '-button.png'
+  },
+  onYearEndPopupImageLoad(e) {
+    if (!this.data.loadYearEndPopup || yearEndPopupShown) return;
+    this.yearEndPopupImages.add(e.currentTarget.dataset.image);
+    if (this.yearEndPopupImages.size === 2) {
+      yearEndPopupShown = true;
+      this.setData({ showYearEndPopup: true });
+    }
+  },
+  closeYearEndPopup() {
+    this.setData({ loadYearEndPopup: false, showYearEndPopup: false });
+  },
+  preventYearEndPopupScroll() {},
+  enterYearEndCampaign() {
+    if (!this.data.showYearEndPopup || this.openingYearEndCampaign) return;
+    this.openingYearEndCampaign = true;
+    wx.switchTab({
+      url: '/pages/mshd/mshd',
+      success: () => this.closeYearEndPopup(),
+      fail: () => wx.showToast({ title: '暂时无法打开活动页，请重试', icon: 'none' }),
+      complete: () => { this.openingYearEndCampaign = false; }
+    });
   },
   ryimiao(){
     wx.navigateTo({
@@ -555,6 +584,9 @@ Page({
           this.initCanvas();
         });
       }, 1500);
+    } else if (!yearEndPopupShown && Date.now() < yearEndCampaignEnd) {
+      this.yearEndPopupImages = new Set();
+      this.setData({ loadYearEndPopup: true });
     }
     if (options.fromid) {
       wx.setStorageSync('sponsor', options.fromid)
@@ -625,7 +657,9 @@ Page({
       this.timer2 = null;
     }
     this.setData({
-      showCard:false
+      showCard:false,
+      loadYearEndPopup: false,
+      showYearEndPopup: false
     })
   },
   initCanvas: function() {

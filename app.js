@@ -34,82 +34,93 @@ App({
 
     logs.unshift(Date.now())
     wx.setStorageSync('logs', logs)
-    wx.login({
-      success: res => {
-        wx.setStorageSync('loginCode', res.code)
-        wx.request({
-          url: util.baseUrl + '/newapi/api/WechatUser/getopenid',
-          data: {
-            id: res.code
-          },
-          success: res => {
-            if(res.data.data){
-              wx.setStorageSync('openid', res.data.data);
-            }
-            console.log(wx.getStorageSync('userInfo'))
-            if (wx.getStorageSync('userInfo')) {
-              wx.request({
-                url: util.baseUrl + "/newapi/api/WechatUser/getqrinfo",
-                data: {
-                  openid: wx.getStorageSync('openid')
-                },
-                success: reso => {
-                  if (reso.data.data) {
-                    wx.setStorageSync('qrinfo', reso.data.data)
-                  }
-                }
-              })
-            }
-            wx.setStorageSync('sessionKey', res.data.msg)
+    this.refreshSession().then(openid => {
+      if (!openid || !wx.getStorageSync('userInfo')) return
+      req({
+        url: util.baseUrl + "/newapi/api/WechatUser/getqrinfo",
+        autoPromptLogin: false,
+        data: { openid },
+        success: res => {
+          if (res.data && res.data.code != 14007 && res.data.data) {
+            wx.setStorageSync('qrinfo', res.data.data)
           }
-        })
-      }
+        }
+      })
     })
 
-    wx.onAppRoute((res) => {
-
-      let openid = wx.getStorageSync('openid');
-      if (!openid) {
+    wx.onAppRoute(route => {
+      // 上报等启动登录完成，避免冷启动时同时发起两次 wx.login。
+      Promise.resolve(this.sessionPending).then(() => {
+        const openid = wx.getStorageSync('openid')
+        if (openid) {
+          this.reportPageView(route, openid)
+          return
+        }
         wx.login({
           success: res => {
             wx.request({
               url: util.baseUrl + '/aiapi/api/WechatUser/getopenid',
-              data: {
-                id: res.code
-              },
+              data: { id: res.code },
               success: res => {
-                if(res.data.data){
-                  wx.setStorageSync('openid', res.data.data);
+                if (res.data && res.data.data) {
+                  wx.setStorageSync('openid', res.data.data)
+                  this.reportPageView(route, res.data.data)
                 }
-                console.log(res.data.data, "openid")
-                req({
-                  url: util.baseUrl + "/newapi/api/hd/jlpageview",
-                  method: "POST",
-                  data: {
-                    shareopenid: wx.getStorageSync('sponsor'),
-                    useropenid: wx.getStorageSync('openid'),
-                    pageurl: res.path,
-                    query: JSON.stringify(res.query)
-                  }
-                })
               }
             })
           }
         })
-      } else {
-        req({
-          url: util.baseUrl + "/newapi/api/hd/jlpageview",
-          method: "POST",
-          data: {
-            shareopenid: wx.getStorageSync('sponsor'),
-            useropenid: wx.getStorageSync('openid'),
-            pageurl: res.path,
-            query: JSON.stringify(res.query)
-          }
-        })
+      })
+    })
+  },
+
+  reportPageView(route, openid) {
+    req({
+      url: util.baseUrl + "/newapi/api/hd/jlpageview",
+      method: "POST",
+      autoPromptLogin: false,
+      data: {
+        shareopenid: wx.getStorageSync('sponsor'),
+        useropenid: openid,
+        pageurl: route.path,
+        query: JSON.stringify(route.query)
       }
     })
+  },
 
+  refreshSession() {
+    if (this.sessionPending) return this.sessionPending
+    this.sessionPending = new Promise(resolve => {
+      const fail = () => resolve('')
+      wx.login({
+        success: res => {
+          if (!res.code) return fail()
+          wx.setStorageSync('loginCode', res.code)
+          wx.request({
+            url: util.baseUrl + '/newapi/api/WechatUser/getopenid',
+            data: { id: res.code },
+            success: res => {
+              const data = res.data
+              if (res.statusCode >= 400 || !data || !data.data || data.status === false || data.code == 14007) {
+                return fail()
+              }
+              wx.setStorageSync('openid', data.data)
+              if (data.methodDescription) {
+                wx.setStorageSync('token', data.methodDescription)
+              }
+              if (data.msg) wx.setStorageSync('sessionKey', data.msg)
+              resolve(data.data)
+            },
+            fail
+          })
+        },
+        fail
+      })
+    }).then(openid => {
+      this.sessionPending = null
+      return openid
+    })
+    return this.sessionPending
   },
   globalData: {
     userInfo: null,

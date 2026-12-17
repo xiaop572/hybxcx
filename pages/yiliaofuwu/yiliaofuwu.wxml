@@ -1,6 +1,10 @@
 <!--subpackages/yiliaofuwu/yiliaofuwu.wxml-->
 <view class="myList">
   <text class="myCaption">门诊服务</text>
+  <view class="myIcon" bindtap="rmzjs">
+    <image src="https://wx.pmc-wz.com/materials/mzjsicon.png" mode='widthFix'></image>
+    <text>门诊结算</text>
+  </view>
   <view class="myIcon" bindtap="rmzyy">
     <image src="https://wx.pmc-wz.com/materials/mzyyicon.png" mode='widthFix'></image>
     <text>门诊预约</text>
@@ -40,6 +44,10 @@
 </view>
 <view class="myList">
   <text class="myCaption">住院服务</text>
+  <view class="myIcon" bindtap="rzyjs">
+    <image src="https://wx.pmc-wz.com/materials/zysjicon.png" mode='widthFix'></image>
+    <text>住院结算</text>
+  </view>
   <view class="myIcon" bindtap="rzyjc">
     <image src="https://wx.pmc-wz.com/materials/zybgicon.png" mode='widthFix'></image>
     <text>住院报告</text>

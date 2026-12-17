@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="228" height="142" viewBox="0 0 228 142">
+  <defs>
+    <linearGradient id="wall" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#fff"/>
+      <stop offset="1" stop-color="#b6dfff"/>
+    </linearGradient>
+    <linearGradient id="glass" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#bcf4ff"/>
+      <stop offset="1" stop-color="#62aafa"/>
+    </linearGradient>
+  </defs>
+  <circle cx="119" cy="104" r="88" fill="#fff" opacity=".1"/>
+  <path fill="#e2f7ff" opacity=".45" d="M6 76a11 11 0 0 1 11-9 15 15 0 0 1 28 2 8 8 0 0 1 9 7zm150-32a9 9 0 0 1 9-7 14 14 0 0 1 27 1 11 11 0 0 1 12 6z"/>
+  <path fill="#a9daff" d="M40 142V85l40-11v68zm99 0V57l48 13v72z"/>
+  <path fill="#509df1" d="M40 85l-8 6v51h8zm147-15 9 7v65h-9z"/>
+  <path stroke="#f0fcff" stroke-width="6" d="M48 94l28-6m-28 19 28-4m-28 17 28-2m78-45 24 6m-24 8 24 5m-24 1 24 4m-24 1 24 3" opacity=".7"/>
+  <path fill="#8bc5ff" d="m129 15 24 12v115h-24z"/>
+  <path fill="url(#wall)" d="m67 30 62-15v127H67z"/>
+  <path fill="#4699ec" d="m92 34 11-2v11l11-2v11l-11 2v11l-11 2V56l-11 2V47l11-2z"/>
+  <path stroke="#75b6f8" stroke-width="7" d="m78 82 40-6m-40 20 40-5m-40 19 40-3"/>
+  <path fill="url(#wall)" d="m113 94 40-9 27 9v48h-67z"/>
+  <path fill="url(#glass)" d="M121 101l32-7 19 6v42h-51z"/>
+  <path stroke="#e2f6ff" stroke-width="3" d="M131 98v44m11-47v47m11-50v50m10-45v45"/>
+  <path fill="#fff" d="M103 118h75v7h-75z"/>
+  <path fill="#67b2fb" d="M109 125h62v17h-62z"/>
+  <path fill="#d8f3ff" d="M116 125h5v17h-5zm44 0h5v17h-5z"/>
+  <path fill="#93dcf8" d="M8 142a19 19 0 0 1 35-10 17 17 0 0 1 32 10zm163 0a15 15 0 0 1 22-14 15 15 0 0 1 29 14z"/>
+</svg>

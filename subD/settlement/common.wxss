@@ -1,0 +1,90 @@
+page {
+  background: #f4f6f9;
+  color: #192a40;
+}
+
+.settlement {
+  padding: 24rpx 28rpx;
+}
+
+.query-header {
+  position: relative;
+  padding: 38rpx 32rpx;
+  border-radius: 24rpx;
+  background: linear-gradient(40deg, #1563c6, #1e72d4 74%, #57abfb);
+  color: #fff;
+}
+
+.hospital {
+  position: absolute;
+  bottom: 0;
+  right: 18rpx;
+  width: 204rpx;
+  height: 128rpx;
+}
+
+.query-title {
+  font-size: 38rpx;
+  font-weight: 600;
+  line-height: 52rpx;
+}
+
+.query-hint {
+  margin-top: 12rpx;
+  margin-right: 194rpx;
+  font-size: 26rpx;
+  line-height: 38rpx;
+}
+
+.query-fields {
+  margin: 24rpx 0 40rpx;
+  padding: 0 32rpx;
+  border-radius: 24rpx;
+  background: #fff;
+}
+
+.field {
+  display: flex;
+  align-items: center;
+  min-height: 116rpx;
+  font-size: 30rpx;
+}
+
+.field + .field {
+  border-top: 1rpx solid #e9edf2;
+}
+
+.field-label {
+  width: 148rpx;
+}
+
+.field-input {
+  flex: 1;
+  min-width: 0;
+  height: 90rpx;
+  font-size: 30rpx;
+}
+
+.placeholder {
+  color: #78869a;
+}
+
+.settlement .query-button {
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border-radius: 46rpx;
+  background: #1b70d8;
+  color: #fff;
+  font-size: 32rpx;
+  font-weight: 500;
+  line-height: 92rpx;
+}
+
+.query-button::after {
+  border: none;
+}
+
+.settlement .query-pressed {
+  background: #155fbf;
+}

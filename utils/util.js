@@ -1,3 +1,5 @@
+const { promptLogin } = require('./request')
+
 const formatTime = date => {
   const year = date.getFullYear()
   const month = date.getMonth() + 1
@@ -39,79 +41,17 @@ const setRealInfo = function (cb) {
   })
 }
 const init = function () {
-  wx.myNavigateTo = function (obj) {
-    let userInfo = wx.getStorageSync('userInfo');
-    if (!userInfo) { //登录拦截
-      wx.showModal({
-        title: '提示',
-        content: '请登录后使用',
-        complete: (res) => {
-          if (res.cancel) {
-           return;
-          }
-          if (res.confirm) {
-            wx.navigateTo({
-              url: '/pages/login/login',
-            })
-          }
-        }
-      })
-      return;
-    }else{
-      wx.navigateTo({
-        ...obj
-      })
+  function navigateWithLogin(obj) {
+    if (!wx.getStorageSync('userInfo')) {
+      promptLogin()
+      return
     }
-    
+    wx.navigateTo({ ...obj })
   }
-  wx.myRedirectTo = function (obj) {
-    let userInfo = wx.getStorageSync('userInfo');
-    if (!userInfo) { //登录拦截
-      wx.showModal({
-        title: '提示',
-        content: '请登录后使用',
-        complete: (res) => {
-          if (res.cancel) {
-           return;
-          }
-          if (res.confirm) {
-            wx.navigateTo({
-              url: '/pages/login/login',
-            })
-          }
-        }
-      })
-      return;
-    }else{
-      wx.navigateTo({
-        ...obj
-      })
-    }
-  }
-  wx.myNavigateToz = function (obj) {
-    let userInfo = wx.getStorageSync('userInfo');
-    if (!userInfo) { //登录拦截
-      wx.showModal({
-        title: '提示',
-        content: '请登录后使用',
-        complete: (res) => {
-          if (res.cancel) {
-           return;
-          }
-          if (res.confirm) {
-            wx.navigateTo({
-              url: '/pages/login/login',
-            })
-          }
-        }
-      })
-      return;
-    }else{
-      wx.navigateTo({
-        ...obj
-      })
-    }
-  }
+
+  wx.myNavigateTo = navigateWithLogin
+  wx.myRedirectTo = navigateWithLogin
+  wx.myNavigateToz = navigateWithLogin
 }
 const fsm = wx.getFileSystemManager();
 const FILE_BASE_NAME = 'tmp_base64src'; //自定义文件名

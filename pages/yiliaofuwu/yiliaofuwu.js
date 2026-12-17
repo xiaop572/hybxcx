@@ -66,6 +66,11 @@ Page({
       url: '../yuyue/yuyue?type=2',
     })
   },
+  rmzjs(){
+    wx.myNavigateTo({
+      url: '/subD/mzjs/mzjs'
+    })
+  },
   rmzyy(){
     wx.myNavigateTo({
       url:'../doctorAppoint/doctorAppoint'
@@ -89,6 +94,11 @@ Page({
   rjianyan(){
     wx.myNavigateTo({
       url:"../../subpackages/jianyanList/jianyanList"
+    })
+  },
+  rzyjs(){
+    wx.myNavigateTo({
+      url: '/subD/zyjs/zyjs'
     })
   },
   rzyjc(){

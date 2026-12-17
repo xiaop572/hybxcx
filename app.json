@@ -391,7 +391,9 @@
         "chengnuoshu/chengnuoshu",
         "chengnuoshuqianming/chengnuoshuqianming",
         "qiweiqrcode/qiweiqrcode",
-        "zhinengti/zhinengti"
+        "zhinengti/zhinengti",
+        "mzjs/mzjs",
+        "zyjs/zyjs"
       ]
     }
   ],
@@ -422,7 +424,7 @@
         "text": "首页"
       },
       {
-        "pagePath": "pages/zbayure/zbayure",
+        "pagePath": "pages/mshd/mshd",
         "iconPath": "./pages/assign/qimu.png",
         "selectedIconPath": "./pages/assign/qimu-active.png",
         "text": "全部商品"

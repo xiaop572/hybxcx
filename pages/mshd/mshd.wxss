@@ -1540,6 +1540,10 @@ page {
   box-shadow: 0 4rpx 14rpx rgba(154, 19, 13, 0.45);
 }
 
+.seckill-product + .seckill-product {
+  margin-top: 16rpx;
+}
+
 .seckill-image {
   flex: 0 0 202rpx;
   width: 202rpx;
@@ -1567,6 +1571,12 @@ page {
   line-height: 40rpx;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.seckill-product-time {
+  color: #82564e;
+  font-size: 18rpx;
+  line-height: 24rpx;
 }
 
 .seckill-discount {

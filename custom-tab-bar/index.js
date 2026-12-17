@@ -28,10 +28,10 @@ Component({
       //   "type": "text"
       // },
       {
-        "pagePath": "/pages/zbayure/zbayure",
+        "pagePath": "/pages/mshd/mshd",
         "iconPath": "../pages/assign/pthd.png",
         "selectedIconPath": "../pages/assign/pthd.png",
-        "text": "为浙BA助威",
+        "text": "健康美带回家",
         "type": "text",
         "bulge":true
       },

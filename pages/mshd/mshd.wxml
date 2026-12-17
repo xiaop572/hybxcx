@@ -3,14 +3,6 @@
     return (parseFloat(pointsDeduction) - parseFloat(price)).toFixed(2);
   }
   module.exports.getDiscountPrice = getDiscountPrice;
-  var formatDate = function (dateString) {
-    if (!dateString) return '';
-    var date = getDate(dateString.split('T')[0].split('-').join('/'));
-    var month = date.getMonth() + 1;
-    var day = date.getDate();
-    return (month < 10 ? '0' + month : month) + '.' + (day < 10 ? '0' + day : day);
-  }
-  module.exports.formatDate = formatDate;
 </wxs>
 
 <view class="page">
@@ -62,26 +54,27 @@
       <image class="campaign-section-title" src="https://wx.pmc-wz.com/materials/mshd2027-seckill-header.png" mode="widthFix"></image>
       <view class="campaign-panel seckill-panel">
         <view class="panel-content seckill-content">
-          <view wx:if="{{jrmspro.length === 1}}" class="seckill-intro">
-            <text wx:if="{{jrmspro[0].begindate}}">{{m1.formatDate(jrmspro[0].begindate)}} · </text>{{jrmspro[0].qrwidth}}:00 限时开抢
+          <view wx:if="{{seckillDays.length === 1}}" class="seckill-intro">
+            {{seckillDays[0].dateLabel}} · {{seckillDays[0].timeLabel}}
           </view>
-          <view wx:else class="seckill-intro">每日中午12:00限时开抢</view>
-          <view wx:if="{{jrmspro.length > 1}}" class="seckill-time-tabs">
+          <view wx:if="{{seckillDays.length > 1}}" class="seckill-time-tabs">
             <view
-              wx:for="{{jrmspro}}"
-              wx:key="id"
-              class="seckill-time-tab {{activeTab == index ? 'seckill-time-tab-active' : ''}}"
+              wx:for="{{seckillDays}}"
+              wx:for-item="day"
+              wx:key="date"
+              class="seckill-time-tab {{activeTab === index ? 'seckill-time-tab-active' : ''}}"
               data-index="{{index}}"
               bindtap="changeTab"
             >
-              <text class="seckill-tab-date">{{activeTab == index ? item.qrwidth + ':00' : m1.formatDate(item.begindate)}}</text>
-              <text>{{activeTab == index ? '抢购中' : item.qrwidth + ':00开抢'}}</text>
+              <text class="seckill-tab-date">{{day.dateLabel}}</text>
+              <text>{{day.timeLabel}}</text>
             </view>
           </view>
-          <view wx:for="{{jrmspro}}" wx:key="id" wx:if="{{activeTab == index}}" class="seckill-product" data-id="{{item.id}}" bindtap="rmsPro">
+          <view wx:for="{{seckillDays[activeTab].products}}" wx:key="id" class="seckill-product" data-id="{{item.id}}" bindtap="rmsPro">
             <image class="seckill-image" src="https://wx.pmc-wz.com/hyb/images/{{item.picurl}}" mode="aspectFill"></image>
             <view class="seckill-details">
               <view class="seckill-product-title">{{item.pictitle}}</view>
+              <text wx:if="{{seckillDays[activeTab].hasDifferentTimes}}" class="seckill-product-time">{{item.startTime ? item.startTime + '开抢' : '时间待定'}}</text>
               <view class="seckill-discount"><text>直降</text><text>¥{{m1.getDiscountPrice(item.pointsDeduction, item.price)}}</text></view>
               <view class="seckill-deal">
                 <view class="seckill-price-info">
@@ -95,7 +88,7 @@
               </view>
             </view>
           </view>
-          <view wx:if="{{!jrmspro.length}}" class="campaign-empty">活动商品即将上线</view>
+          <view wx:if="{{!seckillDays.length}}" class="campaign-empty">活动商品即将上线</view>
         </view>
       </view>
       <image class="campaign-panel-footer" src="https://wx.pmc-wz.com/materials/mshd2027-panel-footer.png" mode="widthFix"></image>

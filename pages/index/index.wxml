@@ -1,3 +1,6 @@
+<page-meta page-style="{{showYearEndPopup ? 'overflow: hidden;' : ''}}">
+  <navigation-bar background-color="{{showYearEndPopup ? '#333333' : '#ffffff'}}" front-color="{{showYearEndPopup ? '#ffffff' : '#000000'}}" />
+</page-meta>
 <view class="indexmain">
   <!--index.wxml-->
   <view class="topBlock">
@@ -256,5 +259,15 @@
   <view class="card">
     <image src="https://wx.pmc-wz.com/materials/hqcard.png" mode="widthFix" class="hqcard" />
     <view class="blue-button" bind:tap="jkhq2">立即进入</view>
+  </view>
+</view>
+<view wx:if="{{loadYearEndPopup}}" class="year-end-popup {{showYearEndPopup ? 'is-visible' : ''}}" catchtouchmove="preventYearEndPopupScroll">
+  <view class="year-end-popup-mask" bindtap="closeYearEndPopup" aria-role="button" aria-label="关闭年终活动弹窗"></view>
+  <view class="year-end-popup-content">
+    <view class="year-end-popup-close" bindtap="closeYearEndPopup" aria-role="button" aria-label="关闭活动弹窗">×</view>
+    <image class="year-end-popup-poster" src="{{yearEndPopupPoster}}" mode="widthFix" data-image="poster" bindload="onYearEndPopupImageLoad" binderror="closeYearEndPopup" aria-label="超级年终庆典，12月1日至31日限时抢购" />
+    <button class="year-end-popup-button" bindtap="enterYearEndCampaign" aria-label="立即前往年终活动">
+      <image src="{{yearEndPopupButton}}" mode="widthFix" data-image="button" bindload="onYearEndPopupImageLoad" binderror="closeYearEndPopup" />
+    </button>
   </view>
 </view>

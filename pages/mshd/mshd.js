@@ -4,6 +4,36 @@ const {
   req
 } = require('../../utils/request')
 
+function groupSeckillDays(products) {
+  const days = new Map()
+  for (const product of products) {
+    if (!product) continue
+    const date = String(product.begindate ?? '').trim().match(/^(\d{4}-\d{2}-\d{2})(?:[T\s]|$)/)?.[1] || ''
+    if (!days.has(date)) {
+      days.set(date, {
+        date,
+        dateLabel: date ? date.slice(5).replace('-', '.') : '日期待定',
+        products: []
+      })
+    }
+    const hour = String(product.qrwidth ?? '').trim()
+    const startTime = /^\d{1,2}$/.test(hour) && Number(hour) < 24
+      ? `${hour.padStart(2, '0')}:00`
+      : ''
+    days.get(date).products.push({ ...product, startTime })
+  }
+
+  return Array.from(days.values()).slice(0, 4).map((day) => {
+    const { startTime } = day.products[0]
+    const hasDifferentTimes = day.products.some((product) => product.startTime !== startTime)
+    return {
+      ...day,
+      hasDifferentTimes,
+      timeLabel: hasDifferentTimes ? '多个场次' : startTime ? `${startTime}开抢` : '时间待定'
+    }
+  })
+}
+
 Page({
 
   /**
@@ -14,8 +44,7 @@ Page({
     proList: [],
     newHours: 0,
     ptproList: [],
-    jrmspro:[],
-    hxmspro:[],
+    seckillDays: [],
     currentHour: 0,
     activeCategory: 'zx',
     activeTab: 0,
@@ -141,7 +170,7 @@ Page({
   },
   changeTab(e) {
     this.setData({
-      activeTab: e.currentTarget.dataset.index
+      activeTab: Number(e.currentTarget.dataset.index)
     });
   },
   getProList() {
@@ -152,11 +181,12 @@ Page({
       },
       success: (res) => {
         if (res.data.status) {
-          const jrmspro = (res.data.data || []).slice(0, 4);
+          const products = Array.isArray(res.data.data) ? res.data.data : []
+          const seckillDays = groupSeckillDays(products)
+          const selectedDate = this.data.seckillDays[this.data.activeTab]?.date
           this.setData({
-            jrmspro,
-            activeTab: this.data.activeTab < jrmspro.length ? this.data.activeTab : 0,
-            hxmspro: []
+            seckillDays,
+            activeTab: Math.max(0, seckillDays.findIndex((day) => day.date === selectedDate))
           })
         }
       }
@@ -517,14 +547,14 @@ Page({
    */
   onShareAppMessage() {
     return {
-      title: "和平国际年终超级盛典火热进行中，免费抽好礼，积分0元兑……",
+      title: "每日20.27元超值秒杀，2027购健康美，双倍积分0元兑，和平国际超级年终盛典速冲！",
       imageUrl: "https://wx.pmc-wz.com/materials/mshdftx.jpg",
       path: '/pages/mshd/mshd?fromid=' + wx.getStorageSync('openid')
     }
   },
   onShareTimeline() {
     return {
-      title: "和平国际年终超级盛典火热进行中，免费抽好礼，积分0元兑……",
+      title: "每日20.27元超值秒杀，2027购健康美，双倍积分0元兑，和平国际超级年终盛典速冲！",
       imageUrl: "https://wx.pmc-wz.com/materials/mshdftx.jpg",
       path: '/pages/mshd/mshd?fromid=' + wx.getStorageSync('openid')
     }

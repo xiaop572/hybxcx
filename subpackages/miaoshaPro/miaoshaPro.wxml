@@ -13,9 +13,9 @@
     <view class="originPrice">即将恢复<text>¥{{item.pointsDeduction}}</text></view>
 
     <view class="residue">仅剩{{item.kc-item.sanum<0?0:item.kc-item.sanum}}件</view>
-    <view class="xxianshi">
+    <view class="xxianshi" wx:if="{{saleStatus === 'upcoming' || saleStatus === 'active'}}">
       <view>
-        <image src="https://wx.pmc-wz.com/materials/znz.png" mode="widthFix" class="znz"></image><text class="cap">限时秒杀</text>
+        <image src="https://wx.pmc-wz.com/materials/znz.png" mode="widthFix" class="znz"></image><text class="cap">{{saleStatus === 'upcoming' ? '距开抢' : '距结束'}}</text>
       </view>
       <view class="residueTime">
         <text class="black">{{hour}}</text>
@@ -51,12 +51,12 @@
       <image mode="widthFix" src="https://wx.pmc-wz.com/materials/fenxiang1.svg" class="kficon"></image>
       <text>分享</text>
     </button>
-    <block wx:if="{{msvis}}">
+    <block wx:if="{{saleStatus === 'active'}}">
       <view class="buyBtn" bindtap="rbuy" data-item="{{item}}" wx:if="{{item.kc - item.sanum > 0}}">立即购买</view>
       <view class="buyBtn2" wx:else>已结束</view>
     </block>
     <block wx:else>
-      <view class="buyBtn2">未开始</view>
+      <view class="buyBtn2">{{saleStatus === 'upcoming' ? '未开始' : saleStatus === 'ended' ? '已结束' : saleStatus === 'loading' ? '加载中' : '暂不可购买'}}</view>
     </block>
   </view>
 </view>

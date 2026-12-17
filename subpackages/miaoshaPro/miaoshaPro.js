@@ -5,6 +5,21 @@ const {
 } = require('../../utils/request')
 
 var wxParse = require("../../wxParse/wxParse/wxParse.js");
+const hourMs = 60 * 60 * 1000;
+
+function getSaleWindow(item) {
+  const date = String(item.begindate ?? '').trim().match(/^(\d{4}-\d{2}-\d{2})(?:[T\s]|$)/)?.[1];
+  const hour = String(item.qrwidth ?? '').trim();
+  if (!date || !/^\d{1,2}$/.test(hour) || Number(hour) > 23) return null;
+
+  const midnight = Date.parse(`${date}T00:00:00+08:00`);
+  if (!Number.isFinite(midnight) || new Date(midnight + 8 * hourMs).toISOString().slice(0, 10) !== date) return null;
+  return {
+    start: midnight + Number(hour) * hourMs,
+    end: midnight + 24 * hourMs
+  };
+}
+
 Page({
 
   /**
@@ -19,8 +34,7 @@ Page({
     hour: "",
     minute: "",
     seconds: "",
-    timer: null,
-    msvis: true
+    saleStatus: 'loading'
   },
 
   /**
@@ -28,8 +42,6 @@ Page({
    */
   onLoad(options) {
     let that = this;
-    let date = new Date();
-    let hours = date.getHours();
     if (options.fromid) {
       wx.setStorageSync('sponsor', options.fromid)
     }
@@ -47,7 +59,12 @@ Page({
         id: options.id
       },
       success: res => {
-        if (res.data.data.isdelete !== 0) {
+        const item = res.data?.data;
+        if (!item) {
+          this.setData({ saleStatus: 'unavailable' });
+          return;
+        }
+        if (item.isdelete !== 0) {
           wx.showToast({
             title: '该产品已下架',
           })
@@ -57,46 +74,9 @@ Page({
             })
           }, 1000)
         }
-        //https://wx.pmc-wz.com/hyb/images/
-        this.setData({
-          item: res.data.data
-        }, () => {
-          const begindate = this.data.item.begindate;
-          console.log(begindate,"123123")
-          if (!begindate) {
-            console.log("e ")
-            this.setData({
-              msvis: false
-            });
-            return;
-          }
-          console.log(begindate,"fdsafdsf")
-          const itemDate = new Date(begindate);
-          const today = new Date();
-          const isToday = itemDate.getFullYear() === today.getFullYear() &&
-            itemDate.getMonth() === today.getMonth() &&
-            itemDate.getDate() === today.getDate();
-          
-            console.log(isToday,"??")
-          if (!isToday) {
-            this.setData({
-              msvis: false
-            });
-            return;
-          }
-
-          const qrwidth = parseInt(this.data.item.qrwidth, 10);
-          const currentHour = today.getHours();
-          if (!isNaN(qrwidth) && qrwidth <= currentHour) {
-            this.setData({
-              msvis: true
-            });
-          } else {
-            this.setData({
-              msvis: false
-            });
-          }
-        })
+        this.saleWindow = item.isdelete === 0 ? getSaleWindow(item) : null;
+        this.setData({ item });
+        if (this.countdownVisible) this.startCountdown();
         req({
           url: util.baseUrl + "/frontapi/api/hd/productview",
           method: "POST",
@@ -125,35 +105,42 @@ Page({
             console.log(e)
           }
         })
-      }
+      },
+      fail: () => this.setData({ saleStatus: 'unavailable' })
     })
   },
-  getdaojishi() {
-    const now = new Date();
-    const midnight = new Date();
-    midnight.setHours(24, 0, 0, 0); // Midnight at the end of the current day
-
-    const diff = midnight.getTime() - now.getTime();
-
-    if (diff <= 0) {
-      this.setData({
-        hour: '00',
-        minute: '00',
-        seconds: '00'
-      });
-      clearInterval(this.data.timer);
-      return;
+  startCountdown() {
+    this.stopCountdown();
+    if (this.saleWindow !== undefined && this.updateCountdown()) {
+      this.countdownTimer = setInterval(() => this.updateCountdown(), 1000);
+    }
+  },
+  stopCountdown() {
+    clearInterval(this.countdownTimer);
+    this.countdownTimer = null;
+  },
+  updateCountdown() {
+    if (!this.saleWindow) {
+      this.setData({ saleStatus: 'unavailable' });
+      return false;
+    }
+    const { start, end } = this.saleWindow;
+    const now = Date.now();
+    if (now >= end) {
+      this.setData({ saleStatus: 'ended' });
+      this.stopCountdown();
+      return false;
     }
 
-    const hours = Math.floor(diff / (1000 * 60 * 60));
-    const minutes = Math.floor((diff % (1000 * 60 * 60)) / (1000 * 60));
-    const seconds = Math.floor((diff % (1000 * 60)) / 1000);
-
+    const upcoming = now < start;
+    const remaining = Math.ceil(((upcoming ? start : end) - now) / 1000);
     this.setData({
-      hour: hours < 10 ? '0' + hours : hours,
-      minute: minutes < 10 ? '0' + minutes : minutes,
-      seconds: seconds < 10 ? '0' + seconds : seconds
+      saleStatus: upcoming ? 'upcoming' : 'active',
+      hour: String(Math.floor(remaining / 3600)).padStart(2, '0'),
+      minute: String(Math.floor(remaining / 60) % 60).padStart(2, '0'),
+      seconds: String(remaining % 60).padStart(2, '0')
     });
+    return true;
   },
   rlxkf() {
     let userInfo = wx.getStorageSync('userInfo');
@@ -205,25 +192,24 @@ Page({
    * 生命周期函数--监听页面显示
    */
   onShow() {
-
-    //倒计时
-    this.data.timer = setInterval(() => {
-      this.getdaojishi()
-    }, 1000);
+    this.countdownVisible = true;
+    this.startCountdown();
   },
 
   /**
    * 生命周期函数--监听页面隐藏
    */
   onHide() {
-    clearInterval(this.data.timer)
+    this.countdownVisible = false;
+    this.stopCountdown();
   },
 
   /**
    * 生命周期函数--监听页面卸载
    */
   onUnload() {
-
+    this.countdownVisible = false;
+    this.stopCountdown();
   },
 
   /**
@@ -233,6 +219,15 @@ Page({
 
   },
   rbuy(e) {
+    this.updateCountdown();
+    if (this.data.saleStatus !== 'active') {
+      const message = {
+        upcoming: '秒杀活动尚未开始',
+        ended: '秒杀活动已结束'
+      };
+      wx.showToast({ title: message[this.data.saleStatus] || '商品暂不可购买', icon: 'none' });
+      return;
+    }
     if (this.data.item.kc - this.data.item.sanum <= 0) {
       wx.showToast({
         title: '已售罄',
@@ -243,15 +238,6 @@ Page({
     let app = getApp();
     let realinfo = wx.getStorageSync('realInfo');
     app.globalData.tc = this.data.item;
-    let date = new Date();
-    let hours = date.getHours();
-    if (!this.data.msvis) {
-      wx.showToast({
-        title: '秒杀活动尚未开始',
-        icon: 'none'
-      });
-      return;
-    }
     // if (!realinfo.mobile || !realinfo.realname) {
     //   wx.showToast({
     //     title: '请先实名认证',
